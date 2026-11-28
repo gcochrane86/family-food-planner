@@ -1,5 +1,5 @@
 import type { PlanChoices } from '../../supabase/functions/_shared/planChoices.ts';
-import type { AdhocItem, AdhocMeal, Equipment, PrepPhoto, FreshStart, PantryEntry, PreparedItem, Settings, BasketRun, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, Staple, WeeklyBasic, CookidooRun, RecipeImport, RecipeRework, RecipeEdit, RecipeIngredient, RecipeStep, WeekPlanRequest, SainsburyOrder } from '../lib/types';
+import type { AdhocItem, AdhocMeal, Equipment, PrepPhoto, FreshStart, PantryEntry, PreparedItem, Settings, BasketRun, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, Staple, WeeklyBasic, CookidooRun, RecipeImport, RecipeRework, RecipeEdit, RecipeIngredient, RecipeStep, WeekPlanRequest, SainsburyOrder, WeekSnack } from '../lib/types';
 import { DONER, HONEY, NEXT_WEEK, TACOS } from './fixtures';
 
 export const YOU: Member = { id: 'm-you', household_id: 'h1', name: 'You', kind: 'adult', birthdate: null, portion_weight: 1.25 };
@@ -41,13 +41,14 @@ export function fakeRepo() {
     heroUrl: vi.fn((path: string, _width?: number) => `https://img.test/${path}`),
     makeSmallCopy: vi.fn(async (_path: string) => {}),
     getWeek: vi.fn(async (_hid: string, weekStart: string) =>
-      (weekStart === NEXT_WEEK.week.week_start ? JSON.parse(JSON.stringify(NEXT_WEEK)) : { week: null, slots: [] }) as { week: PlanWeek | null; slots: MealSlot[] }),
+      (weekStart === NEXT_WEEK.week.week_start ? { snacks: [], ...JSON.parse(JSON.stringify(NEXT_WEEK)) } : { week: null, slots: [], snacks: [] }) as { week: PlanWeek | null; slots: MealSlot[]; snacks?: WeekSnack[] }),
     saveMealPartners: vi.fn(async () => {}),
-    removeSnackEat: vi.fn(async () => {}),
+    removeWeekSnack: vi.fn(async () => {}),
+    setWeekSnackBatches: vi.fn(async () => {}),
     setSnackOptions: vi.fn(async () => {}),
     addQuickSnack: vi.fn(async (householdId: string, q: { title: string; toddler_ok: boolean }): Promise<Recipe> => ({ ...TACOS, id: 'r-quick', household_id: householdId,
       slug: 'quick', title: q.title, kind: 'snack', quick: true, toddler_ok: q.toddler_ok, hero_image_path: null, hero_image_source: null })),
-    addSnackEat: vi.fn(async (_weekId: string, eat: Record<string, unknown>) => ({ ...eat, id: 'e-new' })),
+    addWeekSnack: vi.fn(async (_weekId: string, snack: { recipe_id: string; make_date: string; batches: number }): Promise<WeekSnack> => ({ ...snack, id: `ws-${snack.recipe_id}-${snack.make_date}`, added_by: 'household' })),
     listBasics: vi.fn(async (): Promise<WeeklyBasic[]> => [
       { id: 'b-eggs', household_id: 'h1', position: 1, name: 'Eggs', qty: 18, unit: '', approx: false, delivery: 'sun' },
       { id: 'b-milk', household_id: 'h1', position: 2, name: 'Whole milk', qty: 3000, unit: 'ml', approx: false, delivery: 'split' },

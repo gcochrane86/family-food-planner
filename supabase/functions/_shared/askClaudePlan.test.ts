@@ -173,20 +173,20 @@ describe('snacks', () => {
     recipes: [...RECIPES, { id: 's1', slug: 'hummus', title: 'Beetroot Hummus', kind: 'snack', status: 'active', keeps_days: 4 }],
     'settings:one': { data: { adventure: 1, prep_days: [6] } }, ...o,
   });
-  test("each person's snack is checked in the chat: a make day that isn't a prep day is sent back to fix", async () => {
+  test("the snack list is checked in the chat: a make day outside the week is sent back to fix", async () => {
     const d = deps();
     const out = await makePlanner(snackWorld({ members: [{ id: 'm1', name: 'Adult A', kind: 'adult' }] }), 'h1', NOW, d).save(plan([{ date: '2026-11-16', recipe: 'fish-pie' }],
-      { snacks: [{ person: 'Adult A', recipe: 'beetroot hummus', slot: 'am', date: '2026-11-17', make_date: '2026-11-17' }] }));
-    expect(out).toMatch(/isn't a snack-making day. Use one of 2026-11-15/);
+      { snacks: [{ recipe: 'beetroot hummus', make_date: '2026-11-25' }] }));
+    expect(out).toMatch(/isn't a day to make snacks for this week. Use one of 2026-11-15/);
     expect(d.save).not.toHaveBeenCalled();
   });
-  test('a snack by title for a named person goes through to the save', async () => {
+  test('a snack by title goes through to the save', async () => {
     const d = deps();
     const out = await makePlanner(snackWorld({ members: [{ id: 'm1', name: 'Adult A', kind: 'adult' }] }), 'h1', NOW, d).save(plan([{ date: '2026-11-16', recipe: 'fish-pie' }],
-      { snacks: [{ person: 'adult a', recipe: 'beetroot hummus', slot: 'am', date: '2026-11-16', make_date: '2026-11-15' }] }));
+      { snacks: [{ recipe: 'beetroot hummus', make_date: '2026-11-15', batches: 2 }] }));
     expect(out).not.toMatch(/needs fixing/);
     expect(d.save).toHaveBeenCalledWith(expect.anything(), 'h1', 'new-req', '2026-11-16',
-      expect.objectContaining({ snacks: [expect.objectContaining({ person: 'adult a', recipe: 'beetroot hummus' })] }), expect.anything());
+      expect.objectContaining({ snacks: [expect.objectContaining({ recipe: 'beetroot hummus', make_date: '2026-11-15' })] }), expect.anything());
   });
   test('a dinner can’t be a snack recipe', async () => {
     const out = await makePlanner(snackWorld(), 'h1', NOW, deps()).save(plan([{ date: '2026-11-16', recipe: 'beetroot hummus' }]));
@@ -198,6 +198,10 @@ describe('snacks', () => {
     expect(HOW_TO_PLAN).toMatch(/snackMakeDates/);
     expect(HOW_TO_PLAN).toMatch(/partners/);
     expect(HOW_TO_PLAN).toMatch(/each person/);
+    // Snacks are the family's list, never per person.
+    expect(HOW_TO_PLAN).toMatch(/2–3 snacks/);
+    expect(HOW_TO_PLAN).toMatch(/batches/);
+    expect(HOW_TO_PLAN).not.toMatch(/am or pm/);
   });
 });
 
@@ -205,7 +209,7 @@ test("a new recipe is only a snack when it's written as one", async () => {
   const NEWMEAL = { slug: 'lemon-chicken', title: 'Lemon Chicken', kind: 'meal', protein: 'chicken', base_portions: 4,
     ingredients: [{ name: 'chicken thigh', qty: 800, unit: 'g' }], steps: [{ phase: 'finish', title: 'Cook', body: 'Cook the **chicken thigh**.' }] };
   const out = await makePlanner(world({ 'settings:one': { data: { adventure: 1, prep_days: [6] } }, members: [{ id: 'm1', name: 'Adult A', kind: 'adult' }] }), 'h1', NOW, deps())
-    .save(plan([{ date: '2026-11-16', recipe: 'fish-pie' }], { new_recipes: [NEWMEAL], snacks: [{ person: 'Adult A', recipe: 'lemon-chicken', slot: 'am', date: '2026-11-16', make_date: '2026-11-15' }] }));
+    .save(plan([{ date: '2026-11-16', recipe: 'fish-pie' }], { new_recipes: [NEWMEAL], snacks: [{ recipe: 'lemon-chicken', make_date: '2026-11-15' }] }));
   expect(out).toMatch(/No snack recipe "lemon-chicken"/);
 });
 

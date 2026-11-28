@@ -10,13 +10,20 @@ const recipes = [{ id: 'egg', slug: 'boiled-egg', kind: 'snack', keeps_days: 5, 
 const settings = { meal_partners: { 'Overnight oats': { a: [{ recipe: 'boiled-egg', qty: 2 }], b: [{ recipe: 'boiled-egg', qty: 1 }] } } } as unknown as Settings;
 
 describe("a week's eats and makes", () => {
-  test('partners and stored snacks together; makes add everyone up on the Sunday before the week', () => {
+  test("eats are the partners only (each person's stored snacks are no longer used); makes add them up on the Sunday before", () => {
     const stored = [{ id: 'e1', date: '2026-11-17', slot: 'snack_pm' as const, member_id: 'a', recipe_id: 'egg', qty: 1, make_date: '2026-11-15' }];
     const eats = weekEats({ week, slots, eats: stored }, settings, recipes);
-    expect(eats).toHaveLength(5);
+    expect(eats).toHaveLength(4);
+    expect(eats.every((e) => e.partner)).toBe(true);
     expect(weekMakes({ week, slots, eats: stored }, settings, recipes)).toEqual([
-      expect.objectContaining({ plan_week_id: 'w', date: '2026-11-15', slot: 'snack', mode: 'cook', recipe_id: 'egg', portions: 7 }),
+      expect.objectContaining({ plan_week_id: 'w', date: '2026-11-15', slot: 'snack', mode: 'cook', recipe_id: 'egg', portions: 6 }),
     ]);
+  });
+
+  test("the week's snack list makes each snack on its day, at its batches", () => {
+    const lib = [...recipes, { id: 'oat', slug: 'oatcakes', kind: 'snack', base_portions: 12, keeps_days: 7 }] as Recipe[];
+    const makes = weekMakes({ week, slots: [], snacks: [{ recipe_id: 'oat', make_date: '2026-11-18', batches: 2 }] }, {} as Settings, lib);
+    expect(makes).toEqual([expect.objectContaining({ plan_week_id: 'w', date: '2026-11-18', slot: 'snack', mode: 'cook', recipe_id: 'oat', portions: 24 })]);
   });
 
   test('no week, nothing to eat', () => {
@@ -45,12 +52,9 @@ test("a recipe made on a day for two weeks is one make in Today's cooking", () =
 describe('snacks from any recipe, and quick snacks', () => {
   const oats = { id: 'oats', slug: 'baked-oats', kind: 'component', snack_ok: true, snack_portions: 8, base_portions: 4, keeps_days: 3 } as unknown as Recipe;
   const apple = { id: 'apple', slug: 'apple-almonds', kind: 'snack', quick: true, base_portions: 1 } as unknown as Recipe;
-  const stored = [
-    { id: 'e1', date: '2026-11-17', slot: 'snack_pm' as const, member_id: 'a', recipe_id: 'oats', qty: 8, make_date: '2026-11-15' },
-    { id: 'e2', date: '2026-11-18', slot: 'snack_am' as const, member_id: 'a', recipe_id: 'apple', qty: 2, make_date: '2026-11-18' },
-  ];
+  const list = [{ recipe_id: 'oats', make_date: '2026-11-15', batches: 1 }, { recipe_id: 'apple', make_date: '2026-11-18', batches: 2 }];
   test("a recipe that can be a snack is made in recipe portions; a quick snack is bought but never made", () => {
-    const makes = weekMakes({ week, slots: [], eats: stored }, {} as Settings, [...recipes, oats, apple]);
+    const makes = weekMakes({ week, slots: [], snacks: list }, {} as Settings, [...recipes, oats, apple]);
     expect(makes.map((m) => [m.recipe_id, m.portions])).toEqual([['oats', 4], ['apple', 2]]);
     expect(cookedMakes(makes, [...recipes, oats, apple]).map((m) => m.recipe_id)).toEqual(['oats']);
   });
@@ -71,34 +75,31 @@ describe('nextMake: the make a snack recipe is opened at', () => {
   });
 });
 
-describe('snacks are made in whole batches', () => {
+describe("partners' snacks are made in whole batches", () => {
   const w = { ...week, prep_days: [0] } as PlanWeek;
-  const eat = (n: number, recipe_id = 'balls') => ({ id: `e${n}${recipe_id}`, date: '2026-11-17', slot: 'snack_am' as const, member_id: `m${n}`, recipe_id, qty: 1, make_date: '2026-11-16' });
+  const oats = [slot('2026-11-17', 'breakfast', 'Overnight oats')];
+  // n people each have one of `recipe` with their overnight oats on Tuesday.
+  const partners = (n: number, recipe = 'balls') => ({ meal_partners: { 'Overnight oats': Object.fromEntries(Array.from({ length: n }, (_, i) => [`m${i}`, [{ recipe, qty: 1 }]])) } }) as unknown as Settings;
   const lib = [
     { id: 'balls', slug: 'balls', kind: 'snack', base_portions: 20, keeps_days: 7, toddler_ok: true },
-    { id: 'quick', slug: 'quick', kind: 'snack', quick: true, base_portions: 1, keeps_days: 1, toddler_ok: true },
     { id: 'oats', slug: 'oats', kind: 'meal', snack_ok: true, base_portions: 4, keeps_days: 3, toddler_ok: true },
   ] as Recipe[];
-  const makesFor = (eats: ReturnType<typeof eat>[]) => weekMakes({ week: w, slots: [], eats }, {} as Settings, lib);
+  const makesFor = (n: number, recipe = 'balls', library = lib) => weekMakes({ week: w, slots: oats }, partners(n, recipe), library);
 
   test('14 balls needed makes the whole 20', () => {
-    expect(makesFor(Array.from({ length: 14 }, (_, i) => eat(i)))[0]).toMatchObject({ recipe_id: 'balls', portions: 20 });
+    expect(makesFor(14)[0]).toMatchObject({ recipe_id: 'balls', portions: 20 });
   });
   test('a batch size read as text still counts', () => {
     const textLib = lib.map((r) => (r.id === 'balls' ? { ...r, base_portions: '20' as unknown as number } : r));
-    expect(weekMakes({ week: w, slots: [], eats: [eat(1)] }, {} as Settings, textLib)[0].portions).toBe(20);
+    expect(makesFor(1, 'balls', textLib)[0].portions).toBe(20);
   });
   test('more than a batch makes two', () => {
-    expect(makesFor(Array.from({ length: 26 }, (_, i) => eat(i)))[0].portions).toBe(40);
+    expect(makesFor(26)[0].portions).toBe(40);
   });
-  test('quick snacks and meals that can be snacks are not rounded', () => {
-    const m = makesFor([eat(1, 'quick'), eat(2, 'oats')]);
-    expect(m.find((x) => x.recipe_id === 'quick')!.portions).toBe(1);
-    expect(m.find((x) => x.recipe_id === 'oats')!.portions).toBeLessThan(4);
+  test('meals that can be snacks are not rounded', () => {
+    expect(makesFor(2, 'oats')[0].portions).toBeLessThan(4);
   });
   test('one make feeding two weeks is still one batch when merged', () => {
-    const a = makesFor(Array.from({ length: 3 }, (_, i) => eat(i)));
-    const b = makesFor(Array.from({ length: 4 }, (_, i) => eat(i + 10)));
-    expect(mergeMakes([...a, ...b])[0].portions).toBe(20);
+    expect(mergeMakes([...makesFor(3), ...makesFor(4)])[0].portions).toBe(20);
   });
 });

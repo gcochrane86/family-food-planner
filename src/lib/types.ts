@@ -3,6 +3,7 @@ import type { PlanChoices } from '../../supabase/functions/_shared/planChoices.t
 import type { SlotVersion } from '../../supabase/functions/_shared/slotVersion.ts';
 import type { Eat, Partners } from '../../supabase/functions/_shared/snackEats.ts';
 export type { Eat, Partners };
+export type { WeekSnack } from '../../supabase/functions/_shared/weekSnacks.ts';
 export type { SlotVersion };
 
 export type MemberKind = 'adult' | 'child';

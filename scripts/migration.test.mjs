@@ -771,31 +771,19 @@ test("0024: each member's daily targets", async () => {
   expect(await one(OWNER, `select targets from members where id = '${mid}'`)).toEqual({ kcal: 2000, protein_g: 90 });
 });
 
-test("0025: each person's snack eats are saved with Claude's week, replaced with it, and its partners kept on approval", async () => {
+test("0025: a week's proposed meal partners are saved with Claude's week, replaced with it, and kept on approval", async () => {
   const { hid, rid, req } = await weekRequest(OWNER);
   const a = await one(OWNER, `insert into members (household_id, name, kind, portion_weight) values ('${hid}', 'A', 'adult', 1.25) returning id`);
   const b = await one(OWNER, `insert into members (household_id, name, kind, portion_weight) values ('${hid}', 'B', 'adult', 1.25) returning id`);
-  const egg = await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, keeps_days) values ('${hid}', 'boiled-egg', 'Boiled egg', 'snack', 'active', 'claude', 1, 4) returning id`);
+  await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, keeps_days) values ('${hid}', 'boiled-egg', 'Boiled egg', 'snack', 'active', 'claude', 1, 4) returning id`);
   await svc(`update week_plan_requests set status = 'planning' where id = '${req}'`);
-  const eats = JSON.stringify([
-    { date: '2026-10-26', slot: 'snack_pm', member_id: a, recipe_id: egg, qty: 2, make_date: '2026-10-25' },
-    { date: '2026-10-27', slot: 'snack_pm', member_id: b, recipe_id: egg, qty: 1, make_date: '2026-10-25' },
-  ]);
   const partners = JSON.stringify({ 'Overnight oats': { [a]: [{ recipe: 'boiled-egg', qty: 2 }] } });
-  await svc(`select save_claude_week('${req}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${eats}', '${partners}')`);
-  expect(await one(OWNER, `select count(*)::int from snack_eats`)).toBe(2);
-  expect(await one(STRANGER, `select count(*)::int from snack_eats`)).toBe(0);
+  await svc(`select save_claude_week('${req}', 7, '${claudeSlots(rid)}', 'S', null, null, null, null, '${partners}')`);
   expect(await one(OWNER, `select new_partners from plan_weeks where week_start = '2026-10-26'`)).toEqual(JSON.parse(partners));
-  // Someone else's member can't be put in a week.
-  const other = await weekRequest(PARTNER, '2026-11-02');
-  const stranger = await one(PARTNER, `insert into members (household_id, name, kind, portion_weight) values ('${other.hid}', 'C', 'adult', 1) returning id`);
+  // A replan with no partners replaces the draft's.
   const req2 = await one(OWNER, `insert into week_plan_requests (household_id, week_start, replace) values ('${hid}', '2026-10-26', true) returning id`);
   await svc(`update week_plan_requests set status = 'planning' where id = '${req2}'`);
-  const bad = JSON.stringify([{ date: '2026-10-26', slot: 'snack_am', member_id: stranger, recipe_id: egg, qty: 1, make_date: '2026-10-25' }]);
-  await expect(svc(`select save_claude_week('${req2}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${bad}', null)`)).rejects.toThrow(/unknown_member/);
-  // A replan with no eats clears them, and its (no) partners replace the draft's.
   await svc(`select save_claude_week('${req2}', 7, '${claudeSlots(rid)}', 'S')`);
-  expect(await one(OWNER, `select count(*)::int from snack_eats`)).toBe(0);
   expect(await one(OWNER, `select new_partners from plan_weeks where week_start = '2026-10-26'`)).toBeNull();
   // Approval keeps the proposed partners, merged per meal and per person.
   const wid = await one(OWNER, `select id from plan_weeks where week_start = '2026-10-26'`);
@@ -806,33 +794,61 @@ test("0025: each person's snack eats are saved with Claude's week, replaced with
     'Overnight oats': { [a]: [{ recipe: 'boiled-egg', qty: 2 }], [b]: [{ recipe: 'boiled-egg', qty: 1 }] }, 'Baked oats': { [a]: [] },
   });
   expect(await one(OWNER, `select new_partners from plan_weeks where id = '${wid}'`)).toBeNull();
-  // The household can add an eat themselves (a nudge's yes).
-  await as(OWNER, `insert into snack_eats (plan_week_id, date, slot, member_id, recipe_id, qty, make_date) values ('${wid}', '2026-10-28', 'snack_am', '${a}', '${egg}', 1, '2026-10-27')`);
-  expect(await one(OWNER, `select count(*)::int from snack_eats`)).toBe(1);
 });
 
-test("0026: recipes that can be snacks and quick snacks; a replan keeps the household's own snacks", async () => {
-  const { hid, rid, req } = await weekRequest(OWNER);
-  const a = await one(OWNER, `insert into members (household_id, name, kind, portion_weight) values ('${hid}', 'A', 'adult', 1.25) returning id`);
+test('0026: recipes that can be snacks, and quick snacks', async () => {
+  const { hid, rid } = await weekRequest(OWNER);
   await as(OWNER, `update recipes set snack_ok = true, snack_portions = 8 where id = '${rid}'`);
   expect(await one(OWNER, `select snack_portions from recipes where id = '${rid}'`)).toBe(8);
   await expect(as(OWNER, `update recipes set snack_portions = 0 where id = '${rid}'`)).rejects.toThrow();
-  const apple = await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, quick) values ('${hid}', 'apple-almonds', 'Apple & almonds', 'snack', 'active', 'own_doc', 1, true) returning id`);
+  expect(await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, quick) values ('${hid}', 'apple-almonds', 'Apple & almonds', 'snack', 'active', 'own_doc', 1, true) returning quick`)).toBe(true);
+});
+
+test("0031: the week's snack list: the household's own, saved with Claude's week, and a replan keeps the household's", async () => {
+  const { hid, rid, req } = await weekRequest(OWNER);
+  const oat = await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, keeps_days) values ('${hid}', 'oatcakes', 'Oatcakes', 'snack', 'active', 'claude', 12, 7) returning id`);
+  const pots = await one(OWNER, `insert into recipes (household_id, slug, title, kind, status, source, base_portions, keeps_days) values ('${hid}', 'chia-pots', 'Chia pots', 'snack', 'active', 'claude', 4, 4) returning id`);
   await svc(`update week_plan_requests set status = 'planning' where id = '${req}'`);
-  const claudeEats = (rows) => JSON.stringify(rows.map(([date, slot, recipe]) => ({ date, slot, member_id: a, recipe_id: recipe, qty: 1, make_date: '2026-10-25' })));
-  await svc(`select save_claude_week('${req}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${claudeEats([['2026-10-26', 'snack_pm', rid]])}', null)`);
+  const list = (rows) => JSON.stringify(rows.map(([recipe_id, make_date, batches]) => ({ recipe_id, make_date, batches })));
+  await svc(`select save_claude_week('${req}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${list([[oat, '2026-10-25', 1], [pots, '2026-10-28', 2]])}', null)`);
   const wid = await one(OWNER, `select id from plan_weeks where week_start = '2026-10-26'`);
-  expect(await one(OWNER, `select added_by from snack_eats limit 1`)).toBe('claude');
-  // The household adds their own afternoon snack on Tuesday.
-  await as(OWNER, `insert into snack_eats (plan_week_id, date, slot, member_id, recipe_id, qty, make_date, added_by) values ('${wid}', '2026-10-27', 'snack_pm', '${a}', '${apple}', 1, '2026-10-27', 'household')`);
-  await expect(as(OWNER, `insert into snack_eats (plan_week_id, date, slot, member_id, recipe_id, qty, make_date, added_by) values ('${wid}', '2026-10-28', 'snack_pm', '${a}', '${apple}', 1, '2026-10-28', 'someone')`)).rejects.toThrow();
-  // A replan: Claude's old snack goes, the household's stays, and Claude's clashing Tuesday snack is skipped.
+  expect(await as(OWNER, `select make_date::text, batches::float as batches, added_by from week_snacks order by make_date`)).toEqual([
+    { make_date: '2026-10-25', batches: 1, added_by: 'claude' }, { make_date: '2026-10-28', batches: 2, added_by: 'claude' },
+  ]);
+  expect(await as(STRANGER, 'select * from week_snacks')).toHaveLength(0);
+  // The household adds and changes their own; no more than 6 batches; never another household's recipe.
+  await as(OWNER, `insert into week_snacks (plan_week_id, recipe_id, make_date) values ('${wid}', '${pots}', '2026-10-26')`);
+  expect(await fails(OWNER, `update week_snacks set batches = 7`)).toMatch(/check constraint/);
+  expect(await fails(OWNER, `insert into week_snacks (plan_week_id, recipe_id, make_date) values ('${wid}', '${pots}', '2026-10-26')`)).toMatch(/duplicate key/);
+  const theirs = (await recipeFor(PARTNER)).rid;
+  expect(await fails(OWNER, `insert into week_snacks (plan_week_id, recipe_id, make_date) values ('${wid}', '${theirs}', '2026-10-27')`)).toMatch(/row-level security/);
+  expect(await fails(STRANGER, `insert into week_snacks (plan_week_id, recipe_id, make_date) values ('${wid}', '${pots}', '2026-10-27')`)).toMatch(/row-level security/);
+  // A replan: Claude's old snacks go, the household's stays, and Claude's clashing one is skipped.
   const req2 = await one(OWNER, `insert into week_plan_requests (household_id, week_start, replace) values ('${hid}', '2026-10-26', true) returning id`);
   await svc(`update week_plan_requests set status = 'planning' where id = '${req2}'`);
-  await svc(`select save_claude_week('${req2}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${claudeEats([['2026-10-27', 'snack_pm', rid], ['2026-10-28', 'snack_am', rid]])}', null)`);
-  expect(await as(OWNER, `select date::text, slot, added_by from snack_eats order by date`)).toEqual([
-    { date: '2026-10-27', slot: 'snack_pm', added_by: 'household' },
-    { date: '2026-10-28', slot: 'snack_am', added_by: 'claude' },
+  await svc(`select save_claude_week('${req2}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${list([[pots, '2026-10-26', 3], [oat, '2026-10-27', 1]])}', null)`);
+  expect(await as(OWNER, `select make_date::text, batches::float as batches, added_by from week_snacks order by make_date`)).toEqual([
+    { make_date: '2026-10-26', batches: 1, added_by: 'household' }, { make_date: '2026-10-27', batches: 1, added_by: 'claude' },
+  ]);
+  // Another household's recipe can't come in with Claude's week.
+  const req3 = await one(OWNER, `insert into week_plan_requests (household_id, week_start, replace) values ('${hid}', '2026-10-26', true) returning id`);
+  await svc(`update week_plan_requests set status = 'planning' where id = '${req3}'`);
+  await expect(svc(`select save_claude_week('${req3}', 7, '${claudeSlots(rid)}', 'S', null, null, null, '${list([[theirs, '2026-10-27', 1]])}', null)`)).rejects.toThrow(/unknown_recipe/);
+});
+
+test("0031: last week's per-person snacks become the week's list", async () => {
+  // Runs the migrations up to 0030 with snack_eats rows, then 0031's backfill.
+  const sql = readFileSync('supabase/migrations/0031_week_snacks.sql', 'utf8');
+  const backfill = sql.slice(sql.indexOf('insert into public.week_snacks'), sql.indexOf('on conflict do nothing;') + 'on conflict do nothing;'.length);
+  const { hid, rid } = await weekRequest(OWNER);
+  const a = await one(OWNER, `insert into members (household_id, name, kind, portion_weight) values ('${hid}', 'A', 'adult', 1.25) returning id`);
+  const wid = await one(OWNER, `insert into plan_weeks (household_id, week_start, days) values ('${hid}', '2026-11-02', 7) returning id`);
+  for (const [date, slot, by] of [['2026-11-02', 'snack_am', 'claude'], ['2026-11-03', 'snack_am', 'household'], ['2026-11-04', 'snack_pm', 'claude']]) {
+    await svc(`insert into snack_eats (plan_week_id, date, slot, member_id, recipe_id, qty, make_date, added_by) values ('${wid}', '${date}', '${slot}', '${a}', '${rid}', 1, '${date === '2026-11-04' ? '2026-11-04' : '2026-11-01'}', '${by}')`);
+  }
+  await svc(backfill);
+  expect(await as(OWNER, `select make_date::text, batches::float as batches, added_by from week_snacks order by make_date`)).toEqual([
+    { make_date: '2026-11-01', batches: 1, added_by: 'household' }, { make_date: '2026-11-04', batches: 1, added_by: 'claude' },
   ]);
 });
 

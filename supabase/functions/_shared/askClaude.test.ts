@@ -278,18 +278,20 @@ test("get_recipe keeps the **bold** ingredient markers and approximate amounts, 
   expect(db.selects.recipe_ingredients[0]).toContain('qty_approx');
 });
 
-test("formatWeek lists each person's snacks and meal partners", () => {
+test("formatWeek lists the week's snacks and each person's meal partners", () => {
   const text = formatWeek('2026-11-16', {
     week: { week_start: '2026-11-16', days: 7, status: 'draft', summary: null },
     slots: [slot({ date: '2026-11-16', slot: 'breakfast', mode: 'routine', routine_choice: 'Overnight oats' })],
     eats: [
       { date: '2026-11-16', slot: 'breakfast', person: 'A', title: 'Boiled egg', qty: 2 },
       { date: '2026-11-16', slot: 'breakfast', person: 'B', title: 'Boiled egg', qty: 1 },
-      { date: '2026-11-16', slot: 'snack_pm', person: 'A', title: 'Protein balls', qty: 2 },
     ],
+    snacks: [{ title: 'Protein balls', make_date: '2026-11-15', batches: 1 }, { title: 'Hummus', make_date: '2026-11-18', batches: 1.5, quick: false },
+      { title: 'Apple & almonds', make_date: '2026-11-17', batches: 2, quick: true }],
   });
   expect(text).toContain('With breakfast: A 2 × Boiled egg, B 1 × Boiled egg');
-  expect(text).toContain('Afternoon snack: A 2 × Protein balls');
+  expect(text).toContain("Snacks (the family's, for anyone): Protein balls (make Sun 15 Nov, 1 batch); Apple & almonds (buy Tue 17 Nov, 2 batches); Hummus (make Wed 18 Nov, 1.5 batches)");
+  expect(text).not.toMatch(/Afternoon snack/);
 });
 
 test('toolResult: a change that did not happen comes back to Claude as an error, so it can\'t say it was saved', () => {

@@ -21,7 +21,7 @@ import { validateSettings } from '../src/lib/household';
 import { parseFinish, parseProduct, parseProgress, parseSpar } from './basketInput';
 import { mergeOrder, parseOrder, weekStartFor, type OrderStatus } from './orderInput';
 import { parseRoastChoice, roastPartSlugs } from '../src/lib/roastModel';
-import type { Eat, MealSlot, PlanWeek, Product, Recipe, RecipeDetail, Settings, Staple, WeeklyBasic } from '../src/lib/types';
+import type { MealSlot, PlanWeek, Product, Recipe, RecipeDetail, Settings, Staple, WeeklyBasic, WeekSnack } from '../src/lib/types';
 import { weekMakes } from '../src/lib/weekEats';
 // @ts-expect-error plain JS helper
 import { loadEnv } from './env.mjs';
@@ -57,12 +57,12 @@ async function list() {
   if (run.status !== 'requested' && run.status !== 'filling') fail(`The ${delivery === 'sun' ? 'Sunday' : 'Tuesday'} basket for the week of ${week.week_start} is already marked ${run.status}. Tap "Fill again" on the Shop tab to request it again.`);
 
   const menu = must<MealSlot[]>(await db.from('meal_slots').select('*').eq('plan_week_id', week.id), 'Reading the menu');
-  // Everyone's snacks and meal partners, as the family's makes.
-  const eats = must<Eat[]>(await db.from('snack_eats').select('date, slot, member_id, recipe_id, qty, make_date').eq('plan_week_id', week.id), 'Reading snacks')
-    .map((e) => ({ ...e, qty: Number(e.qty) }));
+  // The week's snack list and everyone's meal partners, as the family's makes (no list before migration 0031).
+  const listed = await db.from('week_snacks').select('recipe_id, make_date, batches').eq('plan_week_id', week.id);
+  const snacks = (listed.error ? [] : (listed.data ?? []) as WeekSnack[]).map((x) => ({ ...x, batches: Number(x.batches) }));
   const prefs = must<{ data: Settings } | null>(await db.from('settings').select('data').eq('household_id', householdId).maybeSingle(), 'Reading settings')?.data ?? null;
   const library = must<Recipe[]>((await db.from('recipes').select('id, slug, kind, status, quick, snack_ok, snack_portions, base_portions, keeps_days, toddler_ok, reheats_well').eq('household_id', householdId)) as never, 'Reading recipes');
-  const slots = [...menu, ...weekMakes({ week, slots: menu, eats }, prefs, library)];
+  const slots = [...menu, ...weekMakes({ week, slots: menu, snacks }, prefs, library)];
   const ids = [...new Set(slots.filter((s) => (s.slot === 'dinner' || s.slot === 'snack') && s.mode === 'cook' && s.recipe_id).map((s) => s.recipe_id!))];
   // A roast's sides are recipes of their own, found by slug.
   const sideSlugs = [...new Set(slots.flatMap((s) => { const r = parseRoastChoice(s.roast); return r ? roastPartSlugs(r) : []; }))];

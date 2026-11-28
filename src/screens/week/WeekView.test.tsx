@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { fakeRepo, PARTNER, TODDLER, YOU, type FakeRepo } from '../../test/fakeRepo';
 import { BEEF, CHOW, COD, CURRY, DONER, HONEY, NEXT_WEEK, PENNE, SALMON, TACOS } from '../../test/fixtures';
-import type { BasketRun, MealSlot, WeekPlanRequest } from '../../lib/types';
+import type { BasketRun, MealSlot, WeekPlanRequest, WeekSnack } from '../../lib/types';
 import WeekView from './WeekView';
 
 const h = vi.hoisted(() => ({ repo: null as unknown as FakeRepo }));
@@ -37,6 +37,13 @@ function opts(label: RegExp, meal: 'Breakfast' | 'Lunch' | 'Dinner') {
   return within(d).getByRole('dialog', { name: `${meal} options` });
 }
 
+/** Approves the draft as the Week tab does: Approve week, then the snacks step's Approve week. */
+async function approveWeek(find = false) {
+  await user().click(find ? await screen.findByRole('button', { name: 'Approve week' }) : screen.getByRole('button', { name: 'Approve week' }));
+  const snacks = await screen.findByRole('dialog', { name: "This week's snacks" });
+  await user().click(within(snacks).getByRole('button', { name: 'Approve week' }));
+}
+
 /** Opens a day's sheet from its tile, closing any day that's already open. */
 async function openDay(name: string) {
   for (let i = 0; i < 3 && screen.queryAllByRole('dialog').length; i++) await user().keyboard('{Escape}');
@@ -46,7 +53,7 @@ async function openDay(name: string) {
 test('a draft week shows the review banner and can be approved', async () => {
   render(<WeekView />, { wrapper: MemoryRouter });
   expect(await screen.findByText("Next week's menu is ready")).toBeInTheDocument();
-  await user().click(screen.getByRole('button', { name: 'Approve week' }));
+  await approveWeek();
   expect(h.repo.approveWeek).toHaveBeenCalledWith('w-next');
   await user().click(await screen.findByRole('button', { name: 'Not now' }));
   expect(await screen.findByText('✓ Approved')).toBeInTheDocument();
@@ -55,7 +62,7 @@ test('a draft week shows the review banner and can be approved', async () => {
 describe('approving opens your shopping', () => {
   const approve = async () => {
     render(<WeekView />, { wrapper: MemoryRouter });
-    await user().click(await screen.findByRole('button', { name: 'Approve week' }));
+    await approveWeek(true);
     return screen.findByRole('dialog', { name: 'Your shopping' });
   };
 
@@ -477,7 +484,7 @@ describe('Cookidoo on the week tile', () => {
     render(<WeekView />, { wrapper: MemoryRouter });
     await screen.findByRole('button', { name: 'Approve week' });
     expect(screen.queryByText(/Cookidoo/)).not.toBeInTheDocument();
-    await user().click(screen.getByRole('button', { name: 'Approve week' }));
+    await approveWeek();
     expect(await screen.findByText(/Cookidoo: waiting for Claude/)).toBeInTheDocument();
   });
 });
@@ -1215,23 +1222,21 @@ describe('daily balance', () => {
     expect(screen.queryByRole('region', { name: "This week's balance" })).not.toBeInTheDocument();
   });
 
-  test("the day sheet shows the day's markers and its snacks", async () => {
+  test("the day sheet shows the day's markers, the snacks about and what's made", async () => {
     estimated();
     const week = await h.repo.getWeek('h1', '2026-10-19');
-    const dinner = week.slots.find((s: MealSlot) => s.slot === 'dinner')!;
-    void dinner;
     h.repo.getWeek.mockImplementation(async (_h: string, ws: string) => (ws === '2026-10-19'
-      ? { ...week, eats: [{ date: '2026-10-19', slot: 'snack_am', member_id: YOU.id, recipe_id: TACOS.id, qty: 2, make_date: '2026-10-18' }] }
-      : { week: null, slots: [], eats: [] }));
+      ? { ...week, snacks: [{ id: 's1', recipe_id: TACOS.id, make_date: '2026-10-19', batches: 1 }] }
+      : { week: null, slots: [], snacks: [] }));
     render(<WeekView />, { wrapper: MemoryRouter });
     await openDay('Monday 19');
     const balance = within(screen.getByRole('dialog')).getByRole('region', { name: 'Balance' });
-    expect(within(balance).getByText(/^You:/)).toHaveTextContent(`morning 2 × ${TACOS.title}`);
+    expect(within(balance).getByText('Make today:').parentElement).toHaveTextContent(`Make today: ${TACOS.title}`);
+    expect(within(balance).getByText('Snacks about:').parentElement).toHaveTextContent(`Snacks about: ${TACOS.title}`);
     const markers = within(balance).getByRole('list');
     expect(within(markers).getByText('Breakfast protein').closest('li')).toHaveTextContent('OK');
     expect(within(markers).getByText('Fibre').closest('li')).toHaveTextContent('Low');
   });
-
 
 });
 
@@ -1271,7 +1276,7 @@ describe('each person against their targets', () => {
     expect(screen.queryByText(/Under protein/)).not.toBeInTheDocument();
   });
 
-  test("each meal lists each person's partners; the day sheet nudges one fix and Yes adds it", async () => {
+  test("each meal lists each person's partners, and there's no per-person snack nudge", async () => {
     const egg = { ...TACOS, id: 'r-egg', slug: 'boiled-egg', title: 'Boiled egg', kind: 'snack' as const, keeps_days: 5, toddler_ok: true, nutrition: { ...N, protein_g: 6, kcal: 75 } };
     h.repo.listRecipes.mockResolvedValue([HONEY, DONER, TACOS, SALMON, PENNE, CHOW, BEEF, COD, CURRY].map((r) => ({ ...r, nutrition: N })).concat([egg]));
     h.repo.getSettings.mockResolvedValue({ weekday_dinner_max_min: 30, default_plan_days: 7, shops_per_week: 2, delivery_slots: [], delivery_pass: false, use_nectar: false, adventure: 1,
@@ -1280,89 +1285,8 @@ describe('each person against their targets', () => {
     await openDay('Monday 19');
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/^With it:/)).toHaveTextContent('With it: You 2 × Boiled egg · Partner 1 × Boiled egg');
-    // You're under protein (target 90): one fix offered.
-    const nudge = within(dialog).getByRole('region', { name: 'Suggestion' });
-    expect(nudge).toHaveTextContent(/You is \d+g under protein: add Boiled egg as an afternoon snack\?/);
-    await user().click(within(nudge).getByRole('button', { name: 'Yes, add it' }));
-    expect(h.repo.addSnackEat).toHaveBeenCalledWith(NEXT_WEEK.week.id, expect.objectContaining({ date: '2026-10-19', slot: 'snack_pm', member_id: YOU.id, recipe_id: 'r-egg', qty: 1 }));
-  });
-
-  test('the suggestion can be put away, and a quick double tap adds the snack once', async () => {
-    const egg = { ...TACOS, id: 'r-egg', slug: 'boiled-egg', title: 'Boiled egg', kind: 'snack' as const, keeps_days: 5, toddler_ok: true, nutrition: { ...N, protein_g: 6, kcal: 75 } };
-    h.repo.listRecipes.mockResolvedValue([HONEY, DONER, TACOS, SALMON, PENNE, CHOW, BEEF, COD, CURRY].map((r) => ({ ...r, nutrition: N })).concat([egg]));
-    h.repo.addSnackEat.mockImplementation(() => new Promise(() => {}));
-    render(<WeekView />, { wrapper: MemoryRouter });
-    await openDay('Monday 19');
-    const nudge = within(screen.getByRole('dialog')).getByRole('region', { name: 'Suggestion' });
-    const yes = within(nudge).getByRole('button', { name: 'Yes, add it' });
-    await user().click(yes);
-    await user().click(yes);
-    expect(h.repo.addSnackEat).toHaveBeenCalledTimes(1);
-    await user().click(within(nudge).getByRole('button', { name: 'Not now' }));
-    expect(screen.queryByRole('region', { name: 'Suggestion' })).not.toBeInTheDocument();
-  });
-
-  describe('adding and removing snacks yourself', () => {
-    const egg = { ...TACOS, id: 'r-egg', slug: 'boiled-egg', title: 'Boiled egg', kind: 'snack' as const, keeps_days: 5, toddler_ok: true };
-    const tray = { ...DONER, kind: 'component' as const, snack_ok: true, snack_portions: 8, keeps_days: 3, toddler_ok: false };
-    beforeEach(() => { h.repo.listRecipes.mockResolvedValue([HONEY, DONER, TACOS, egg, tray].map((r) => (r.id === DONER.id ? tray : r))); });
-
-    test('for several people at once, morning or afternoon, how many', async () => {
-      render(<WeekView />, { wrapper: MemoryRouter });
-      await openDay('Monday 19');
-      await user().click(within(screen.getByRole('dialog')).getByRole('button', { name: '+ Add a snack' }));
-      const form = screen.getByRole('form', { name: 'Add a snack' });
-      await user().click(within(form).getByRole('checkbox', { name: 'You' }));
-      await user().click(within(form).getByRole('checkbox', { name: 'Partner' }));
-      await user().click(within(form).getByRole('radio', { name: 'Afternoon' }));
-      await user().selectOptions(within(form).getByLabelText('Snack'), 'r-egg');
-      await user().clear(within(form).getByLabelText('How many each'));
-      await user().type(within(form).getByLabelText('How many each'), '2');
-      await user().click(within(form).getByRole('button', { name: 'Add' }));
-      expect(h.repo.addSnackEat).toHaveBeenCalledTimes(2);
-      expect(h.repo.addSnackEat).toHaveBeenCalledWith(NEXT_WEEK.week.id, expect.objectContaining({ date: '2026-10-19', slot: 'snack_pm', member_id: PARTNER.id, recipe_id: 'r-egg', qty: 2 }));
-    });
-
-    test("a snack that isn't for the toddler is refused for them", async () => {
-      render(<WeekView />, { wrapper: MemoryRouter });
-      await openDay('Monday 19');
-      await user().click(within(screen.getByRole('dialog')).getByRole('button', { name: '+ Add a snack' }));
-      const form = screen.getByRole('form', { name: 'Add a snack' });
-      await user().click(within(form).getByRole('checkbox', { name: 'Toddler' }));
-      await user().selectOptions(within(form).getByLabelText('Snack'), DONER.id);
-      await user().click(within(form).getByRole('button', { name: 'Add' }));
-      expect(within(form).getByRole('alert')).toHaveTextContent(/isn't marked OK for Toddler/);
-      expect(h.repo.addSnackEat).not.toHaveBeenCalled();
-    });
-
-    test('a snack on the day can be removed, and your own say so', async () => {
-      const week = await h.repo.getWeek('h1', '2026-10-19');
-      h.repo.getWeek.mockImplementation(async (_h: string, ws: string) => (ws === '2026-10-19'
-        ? { ...week, eats: [{ id: 'e1', date: '2026-10-19', slot: 'snack_pm', member_id: YOU.id, recipe_id: 'r-egg', qty: 1, make_date: '2026-10-18', added_by: 'household' }] }
-        : { week: null, slots: [] }));
-      render(<WeekView />, { wrapper: MemoryRouter });
-      await openDay('Monday 19');
-      const balance = within(screen.getByRole('dialog')).getByRole('region', { name: 'Balance' });
-      expect(within(balance).getByText(/^You:/)).toHaveTextContent('afternoon 1 × Boiled egg (made Sunday, added by you)');
-      await user().click(within(balance).getByRole('button', { name: "Remove You's afternoon Boiled egg" }));
-      expect(h.repo.removeSnackEat).toHaveBeenCalledWith('e1');
-      expect(within(balance).queryByText(/^You:/)).not.toBeInTheDocument();
-    });
-
-    test("after that delivery's basket is filled, the snack's things go on the Spar list", async () => {
-      h.repo.getRuns.mockResolvedValue([{ id: 'b1', plan_week_id: NEXT_WEEK.week.id, delivery: 'sun', status: 'done', summary: null, empty_first: false }] as never);
-      const week = await h.repo.getWeek('h1', '2026-10-19');
-      h.repo.getWeek.mockImplementation(async (_h: string, ws: string) => (ws === '2026-10-19' ? { ...week, week: { ...week.week!, status: 'approved' as const } } : { week: null, slots: [] }));
-      render(<WeekView />, { wrapper: MemoryRouter });
-      await openDay('Monday 19');
-      await user().click(within(screen.getByRole('dialog')).getByRole('button', { name: '+ Add a snack' }));
-      const form = screen.getByRole('form', { name: 'Add a snack' });
-      await user().click(within(form).getByRole('checkbox', { name: 'You' }));
-      await user().selectOptions(within(form).getByLabelText('Snack'), DONER.id);
-      await user().click(within(form).getByRole('button', { name: 'Add' }));
-      await vi.waitFor(() => expect(h.repo.addQuick).toHaveBeenCalled());
-      expect(h.repo.addQuick).toHaveBeenCalledWith('h1', expect.any(String), "For Monday's snack");
-    });
+    expect(within(dialog).queryByRole('region', { name: 'Suggestion' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '+ Add a snack' })).not.toBeInTheDocument();
   });
 
   test('a draft lists the meal partners Claude proposed with it', async () => {
@@ -1395,4 +1319,87 @@ test("a lunch's + opens the recipes to pick that day's lunch from", async () => 
   await openDay('Thu');
   const row = within(opts(/Thursday/, 'Lunch')).getByRole('group', { name: 'Lunch options' });
   expect(within(row).getByRole('link', { name: 'Add a lunch' })).toHaveAttribute('href', '/recipes?lunch=2026-10-22');
+});
+
+describe("the week's snacks", () => {
+  const egg = { ...TACOS, id: 'r-egg', slug: 'boiled-egg', title: 'Boiled egg', kind: 'snack' as const, keeps_days: 5, toddler_ok: true, base_portions: 6 };
+  const hummus = { ...TACOS, id: 'r-hummus', slug: 'hummus', title: 'Hummus', kind: 'snack' as const, keeps_days: 1, toddler_ok: true, base_portions: 4 };
+  const apple = { ...TACOS, id: 'r-apple', slug: 'apple', title: 'Apple & almonds', kind: 'snack' as const, quick: true, base_portions: 1 };
+  const withSnacks = async (snacks: WeekSnack[], status: 'draft' | 'approved' = 'draft') => {
+    const week = await h.repo.getWeek('h1', '2026-10-19');
+    h.repo.getWeek.mockImplementation(async (_h: string, ws: string) => (ws === '2026-10-19'
+      ? { ...week, week: { ...week.week!, status }, snacks } : { week: null, slots: [], snacks: [] }));
+  };
+  beforeEach(() => { h.repo.listRecipes.mockResolvedValue([HONEY, DONER, TACOS, egg, hummus, apple]); });
+
+  test('the Snacks tile lists each snack and its make days', async () => {
+    await withSnacks([{ id: 's1', recipe_id: 'r-egg', make_date: '2026-10-18', batches: 1 }, { id: 's2', recipe_id: 'r-egg', make_date: '2026-10-21', batches: 1 },
+      { id: 's3', recipe_id: 'r-apple', make_date: '2026-10-20', batches: 2 }]);
+    render(<WeekView />, { wrapper: MemoryRouter });
+    const tile = await screen.findByRole('button', { name: 'Snacks' });
+    expect(tile).toHaveTextContent('Boiled egg · Sun 18, Wed');
+    expect(tile).toHaveTextContent('Apple & almonds · Tue');
+  });
+
+  test('with none picked, the tile says so', async () => {
+    render(<WeekView />, { wrapper: MemoryRouter });
+    expect(await screen.findByRole('button', { name: 'Snacks' })).toHaveTextContent('None picked yet');
+  });
+
+  test('picking a make day adds the snack; tapping it again takes it off', async () => {
+    render(<WeekView />, { wrapper: MemoryRouter });
+    await user().click(await screen.findByRole('button', { name: 'Snacks' }));
+    const sheet = screen.getByRole('dialog', { name: "This week's snacks" });
+    const days = within(within(sheet).getByRole('region', { name: 'Boiled egg' })).getByRole('group', { name: 'Make Boiled egg on' });
+    // The Sunday before the week, then Monday to Sunday (two Sundays, so they carry the date).
+    expect(within(days).getAllByRole('button').map((b) => b.textContent)).toEqual(['Sun 18', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun 25']);
+    await user().click(within(days).getByRole('button', { name: 'Sunday 18' }));
+    expect(h.repo.addWeekSnack).toHaveBeenCalledWith('w-next', { recipe_id: 'r-egg', make_date: '2026-10-18', batches: 1 });
+    expect(within(days).getByRole('button', { name: 'Sunday 18' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(sheet).getByText('Made Sunday, lasts to Thursday')).toBeInTheDocument();
+    await user().click(within(days).getByRole('button', { name: 'Sunday 18' }));
+    expect(h.repo.removeWeekSnack).toHaveBeenCalledWith('ws-r-egg-2026-10-18');
+    expect(screen.getByRole('button', { name: 'Snacks' })).toHaveTextContent('None picked yet');
+  });
+
+  test('batches change on every make day of that snack', async () => {
+    await withSnacks([{ id: 's1', recipe_id: 'r-hummus', make_date: '2026-10-19', batches: 1 }, { id: 's2', recipe_id: 'r-hummus', make_date: '2026-10-21', batches: 1 }]);
+    render(<WeekView />, { wrapper: MemoryRouter });
+    await user().click(await screen.findByRole('button', { name: 'Snacks' }));
+    const row = within(screen.getByRole('dialog')).getByRole('region', { name: 'Hummus' });
+    expect(row).toHaveTextContent('1 batch each time');
+    expect(row).toHaveTextContent('Made Monday, lasts to Monday · Made Wednesday, lasts to Wednesday');
+    await user().click(within(row).getByRole('button', { name: 'More batches of Hummus' }));
+    expect(h.repo.setWeekSnackBatches).toHaveBeenCalledWith(['s1', 's2'], 1.5);
+    expect(row).toHaveTextContent('1½ batches each time');
+  });
+
+  test('a quick snack is bought for a day, not made', async () => {
+    render(<WeekView />, { wrapper: MemoryRouter });
+    await user().click(await screen.findByRole('button', { name: 'Snacks' }));
+    const row = within(screen.getByRole('dialog')).getByRole('region', { name: 'Apple & almonds' });
+    expect(row).toHaveTextContent('Bought, not made');
+    expect(within(row).getByRole('group', { name: 'Buy Apple & almonds on' })).toBeInTheDocument();
+  });
+
+  test('approving a draft goes through the snacks first', async () => {
+    render(<WeekView />, { wrapper: MemoryRouter });
+    await user().click(await screen.findByRole('button', { name: 'Approve week' }));
+    const sheet = screen.getByRole('dialog', { name: "This week's snacks" });
+    expect(h.repo.approveWeek).not.toHaveBeenCalled();
+    await user().click(within(sheet).getByRole('button', { name: 'Approve week' }));
+    expect(h.repo.approveWeek).toHaveBeenCalledWith('w-next');
+    expect(await screen.findByRole('dialog', { name: 'Your shopping' })).toBeInTheDocument();
+  });
+
+  test("on an approved week, a snack added after that delivery's basket was filled goes on the Spar list", async () => {
+    h.repo.getRuns.mockResolvedValue([{ id: 'b1', plan_week_id: NEXT_WEEK.week.id, delivery: 'sun', status: 'done', summary: null, empty_first: false }] as never);
+    h.repo.getRecipe.mockResolvedValue({ ...egg, ingredients: [{ id: 'i1', name: 'eggs', qty: 6, unit: '', qty_approx: false, note: null, group_name: null, position: 1 }], steps: [] } as never);
+    await withSnacks([], 'approved');
+    render(<WeekView />, { wrapper: MemoryRouter });
+    await user().click(await screen.findByRole('button', { name: 'Snacks' }));
+    const days = within(screen.getByRole('dialog')).getByRole('group', { name: 'Make Boiled egg on' });
+    await user().click(within(days).getByRole('button', { name: 'Monday 19' }));
+    await vi.waitFor(() => expect(h.repo.addQuick).toHaveBeenCalledWith('h1', '6 eggs', "For Monday's snack"));
+  });
 });

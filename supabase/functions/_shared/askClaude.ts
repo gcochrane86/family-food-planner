@@ -5,7 +5,7 @@ import { minutesInWords, weekdayMinutes, WEEKDAYS } from './cookingTime.ts';
 import { addDays } from './planner.ts';
 import { londonParts } from './schedule.ts';
 import { parseVersion } from './slotVersion.ts';
-import { partnerEats, type Eat, type Partners } from './snackEats.ts';
+import { partnerEats, type Partners } from './snackEats.ts';
 import { isSnack } from './snackRules.ts';
 
 // The Deno and Node Supabase clients have different types; only the query builder is used.
@@ -61,7 +61,8 @@ export interface SlotRow {
 }
 /** Each person's snacks and meal partners, by name and recipe title. */
 export interface EatRow { date: string; slot: 'breakfast' | 'lunch' | 'snack_am' | 'snack_pm'; person: string; title: string; qty: number }
-export interface WeekData { week: { week_start: string; days: number; status: string; summary: string | null } | null; slots: SlotRow[]; eats?: EatRow[] }
+export interface SnackRow { title: string; make_date: string; batches: number; quick?: boolean }
+export interface WeekData { week: { week_start: string; days: number; status: string; summary: string | null } | null; slots: SlotRow[]; eats?: EatRow[]; snacks?: SnackRow[] }
 export interface RecipeRow {
   id: string; title: string; subtitle: string | null; kind: string; status: string; protein: string | null;
   finish_minutes: number; prep_minutes: number; hands_off_minutes: number; reheats_well: boolean; base_portions: number;
@@ -118,23 +119,27 @@ export function makeReader(db: Db, householdId: string): Reader {
       };
     },
     async week(weekStart) {
-      // Each person's snacks (stored) and meal partners (worked out from the breakfasts and lunches), in words.
-      const weekEatRows = async (weekId: string, start: string, days: number, slots: SlotRow[]): Promise<EatRow[]> => {
+      // Each person's meal partners (worked out from the breakfasts and lunches) and the week's snack list, in words.
+      const weekEatRows = async (weekId: string, start: string, days: number, slots: SlotRow[]): Promise<{ eats: EatRow[]; snacks: SnackRow[] }> => {
         const [e, m, st, r] = await Promise.all([
-          db.from('snack_eats').select('date, slot, member_id, recipe_id, qty').eq('plan_week_id', weekId),
+          db.from('week_snacks').select('recipe_id, make_date, batches').eq('plan_week_id', weekId),
           hh('members', 'id, name'), hh('settings', 'data').maybeSingle(), hh('recipes', 'id, slug, title, kind, keeps_days, toddler_ok, reheats_well, snack_ok, quick'),
         ]);
-        if (e.error) return []; // before migration 0025
         const names = new Map(list(rows<{ id: string; name: string }[]>(m, 'Reading members')).map((x) => [x.id, x.name]));
-        const recipes = list(rows<{ id: string; slug: string; title: string; kind: string; keeps_days: number | null; toddler_ok: boolean; reheats_well: boolean }[]>(r, 'Reading recipes'));
-        const titles = new Map(recipes.map((x) => [x.id, x.title]));
+        const recipes = list(rows<{ id: string; slug: string; title: string; kind: string; keeps_days: number | null; toddler_ok: boolean; reheats_well: boolean; quick?: boolean }[]>(r, 'Reading recipes'));
+        const byId = new Map(recipes.map((x) => [x.id, x]));
         const data = (one(rows<{ data: Record<string, unknown> } | null>(st, 'Reading settings'))?.data) ?? {};
         const snacks = new Map(recipes.filter((x) => isSnack(x)).map((x) => [x.slug, { id: x.id, keeps_days: x.keeps_days, toddler_ok: x.toddler_ok !== false }]));
         const dates = Array.from({ length: days }, (_, i) => addDays(start, i));
         const partners = partnerEats(dates, slots, data.meal_partners as Partners | undefined, snacks, [], new Map(recipes.map((x) => [x.id, x])), {
           breakfasts: Array.isArray(data.breakfasts) ? data.breakfasts as string[] : [], homeLunches: Array.isArray(data.lunches) ? data.lunches as string[] : [],
         });
-        return [...partners, ...((e.data ?? []) as Eat[])].map((x) => ({ date: x.date, slot: x.slot, person: names.get(x.member_id) ?? 'Someone', title: titles.get(x.recipe_id) ?? 'a snack', qty: Number(x.qty) }));
+        // No list before migration 0031.
+        const listed = e.error ? [] : (e.data ?? []) as { recipe_id: string; make_date: string; batches: number }[];
+        return {
+          eats: partners.map((x) => ({ date: x.date, slot: x.slot, person: names.get(x.member_id) ?? 'Someone', title: byId.get(x.recipe_id)?.title ?? 'a snack', qty: Number(x.qty) })),
+          snacks: listed.map((x) => ({ title: byId.get(x.recipe_id)?.title ?? 'a snack', make_date: x.make_date, batches: Number(x.batches), quick: byId.get(x.recipe_id)?.quick === true })),
+        };
       };
       const w = one(rows<WeekData['week'] & { id: string } | null>(
         await hh('plan_weeks', 'id, week_start, days, status, summary').eq('week_start', weekStart).maybeSingle(), 'Reading the week'));
@@ -145,7 +150,7 @@ export function makeReader(db: Db, householdId: string): Reader {
         .eq('plan_week_id', w.id).order('date'), 'Reading the days'));
       const { id: _id, ...week } = w;
       const slots = s.map(({ recipes, ...x }) => ({ ...x, recipe_title: (Array.isArray(recipes) ? recipes[0]?.title : (recipes as { title?: string } | null)?.title) ?? null }));
-      return { week, slots, eats: await weekEatRows(w.id, w.week_start, w.days, slots) };
+      return { week, slots, ...await weekEatRows(w.id, w.week_start, w.days, slots) };
     },
     async recipes() {
       const today = londonParts(new Date()).date;
@@ -205,6 +210,11 @@ export function formatWeek(weekStart: string, data: WeekData): string {
   if (!data.week) return `No plan for the week of ${dayDate(weekStart)} yet.`;
   const out = [`Week of ${dayDate(weekStart)} (${data.week.status}, ${data.week.days} days)`];
   if (data.week.summary) out.push(data.week.summary);
+  const snacks = [...(data.snacks ?? [])].sort((a, b) => a.make_date.localeCompare(b.make_date));
+  if (snacks.length) {
+    const batches = (n: number) => `${n} batch${n === 1 ? '' : 'es'}`;
+    out.push(`Snacks (the family's, for anyone): ${snacks.map((x) => `${x.title} (${x.quick ? 'buy' : 'make'} ${dayDate(x.make_date)}, ${batches(x.batches)})`).join('; ')}`);
+  }
   const order = { breakfast: 0, snack_am: 1, lunch: 2, snack_pm: 3, dinner: 4 };
   const dates = [...new Set(data.slots.map((s) => s.date))].sort();
   for (const d of dates) {

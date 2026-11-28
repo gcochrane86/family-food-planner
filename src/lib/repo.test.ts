@@ -143,10 +143,9 @@ test('a quick snack is a snack recipe with its items, no steps, and its nutritio
     p_ingredients: [expect.objectContaining({ position: 1, name: 'apple', qty: 1 }), expect.objectContaining({ position: 2, name: 'almonds', qty: 30, unit: 'g' })] } });
 });
 
-test('a snack still saves before migration 0026 (no added_by column yet)', async () => {
-  h.results.snack_eats = [{ data: null, error: { message: 'column "added_by" of relation "snack_eats" does not exist' } },
-    { data: { id: 'e1', date: '2026-11-17', slot: 'snack_pm', member_id: 'a', recipe_id: 'r', qty: 1, make_date: '2026-11-16' }, error: null }];
-  const saved = await repo.addSnackEat('w1', { date: '2026-11-17', slot: 'snack_pm', member_id: 'a', recipe_id: 'r', qty: 1, make_date: '2026-11-16' });
-  expect(saved.id).toBe('e1');
-  expect(h.inserts.filter((x) => x.table === 'snack_eats').at(-1)!.row).not.toHaveProperty('added_by');
+test("the week's snack list reads as empty before migration 0031", async () => {
+  h.results.plan_weeks = [{ data: { id: 'w1', week_start: '2026-11-16' }, error: null }];
+  h.results.meal_slots = [{ data: [], error: null }];
+  h.results.week_snacks = [{ data: null, error: { message: 'relation "public.week_snacks" does not exist' } }];
+  expect((await repo.getWeek('h1', '2026-11-16')).snacks).toEqual([]);
 });

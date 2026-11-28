@@ -1,13 +1,16 @@
-// A week's snacks and meal partners for each person (docs/superpowers/specs/2026-11-15-person-snacks-design.md): the
-// stored snacks plus the partners that come with its planned breakfasts and lunches, and the family's makes from them.
+// A week's meal partners for each person (docs/superpowers/specs/2026-11-15-person-snacks-design.md), worked out from
+// its planned breakfasts and lunches, and the family's makes: the partners' added up, and the week's snack list
+// (docs/superpowers/specs/2026-11-28-snack-list-design.md). Each person's stored snacks (snack_eats) are no longer used.
 import { makeSlots, partnerEats, type SnackInfo } from '../../supabase/functions/_shared/snackEats.ts';
 import { isSnack, snackFactor } from '../../supabase/functions/_shared/snackRules.ts';
 import { snackMakeDates } from '../../supabase/functions/_shared/snackPlan.ts';
+import { snackMakeSlots } from '../../supabase/functions/_shared/weekSnacks.ts';
 import { addDays } from '../../supabase/functions/_shared/planner.ts';
 import { DEFAULT_BREAKFASTS, HOME_LUNCHES } from './mealPhotos';
-import type { Eat, MealSlot, Partners, PlanWeek, Recipe, Settings } from './types';
+import type { Eat, MealSlot, Partners, PlanWeek, Recipe, Settings, WeekSnack } from './types';
 
-type Week = { week: PlanWeek | null; slots: MealSlot[]; eats?: Eat[] };
+/** `eats` (each person's stored snacks) is read by nothing now; `snacks` is the week's snack list. */
+type Week = { week: PlanWeek | null; slots: MealSlot[]; eats?: Eat[]; snacks?: WeekSnack[] };
 
 /** The days the week's snacks can be made: its prep days (Sunday means the Sunday before), else any evening. */
 export function weekMakeDates(week: PlanWeek, settings: Settings | null | undefined): string[] {
@@ -23,7 +26,7 @@ function partnersFor(week: PlanWeek, settings: Settings | null | undefined, memb
   return out;
 }
 
-/** Everyone's eats this week: the stored snacks and the partners worked out from the planned breakfasts and lunches. */
+/** Everyone's meal partners this week, worked out from the planned breakfasts and lunches. */
 export function weekEats(w: Week, settings: Settings | null | undefined, recipes: Recipe[], memberIds?: string[]): Eat[] {
   if (!w.week) return [];
   const snacks = new Map<string, SnackInfo>(recipes.filter((r) => isSnack(r))
@@ -33,13 +36,26 @@ export function weekEats(w: Week, settings: Settings | null | undefined, recipes
     breakfasts: settings?.breakfasts?.length ? settings.breakfasts : DEFAULT_BREAKFASTS,
     homeLunches: settings?.lunches?.length ? settings.lunches : HOME_LUNCHES,
   });
-  return [...(w.eats ?? []), ...partners];
+  return partners;
 }
 
-/** The family's snack makes for the week, as slots that shopping and Today's cooking read. */
+/** The family's snack makes for the week, as slots that shopping and Today's cooking read: the partners' (made in
+ *  whole batches) and the week's snack list (at its batches). */
 export function weekMakes(w: Week, settings: Settings | null | undefined, recipes: Recipe[]): MealSlot[] {
   if (!w.week) return [];
   const byId = new Map(recipes.map((r) => [r.id, r]));
+  const listed = snackMakeSlots(w.snacks ?? [], new Map(recipes.map((r) => [r.id, { base_portions: Number(r.base_portions) || 1, keeps_days: r.keeps_days, quick: r.quick }])))
+    .map((m) => {
+      const r = byId.get(m.recipe_id);
+      const base = Number(r?.base_portions);
+      // A listed snack is already whole batches: merged with partners' needs of the same make, it stays at least this.
+      const sized = r?.kind === 'snack' && !r.quick && base > 0 ? { needed: m.portions, batch_size: base } : {};
+      return { ...m, ...sized, plan_week_id: w.week!.id, guests: 0, locked: false } as unknown as MealSlot;
+    });
+  return [...partnerMakes(w, settings, recipes, byId), ...listed];
+}
+
+function partnerMakes(w: Week, settings: Settings | null | undefined, recipes: Recipe[], byId: Map<string, Recipe>): MealSlot[] {
   return makeSlots(weekEats(w, settings, recipes), (id) => snackFactor(byId.get(id))).map((m) => {
     // A snack recipe is always made as whole batches (14 balls needed → the recipe's 20); the rest are spare.
     const r = byId.get(m.recipe_id);

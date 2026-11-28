@@ -35,7 +35,7 @@ export default function Shopping({ weekStart: wanted, inSheet = false, onDone }:
   const { data, error, loading, reload } = useAsync(async () => {
     const starts = weekStarts();
     const [next, current, staples, settings, basics, products, library] = await Promise.all([
-      repo.getWeek(hid, wanted ?? starts.nextWeek), wanted ? Promise.resolve({ week: null, slots: [], eats: [] }) : repo.getWeek(hid, starts.thisWeek),
+      repo.getWeek(hid, wanted ?? starts.nextWeek), wanted ? Promise.resolve({ week: null, slots: [], snacks: [] }) : repo.getWeek(hid, starts.thisWeek),
       repo.listStaples(hid), repo.getSettings(hid), repo.listBasics(hid), repo.listProducts(hid), repo.listRecipes(hid),
     ]);
     // The sheet after Approve week asks for the week it has just approved.
@@ -43,7 +43,7 @@ export default function Shopping({ weekStart: wanted, inSheet = false, onDone }:
     const draft = !chosen && (next.week ?? current.week) ? true : false;
     if (!chosen) return { chosen: null, draft, ticks: new Map<string, boolean>(), runs: [] as BasketRun[], products: new Map<string, Product>(), build: null, freezer: [] as PreparedItem[] };
     // Everyone's snacks and meal partners, as the family's makes.
-    const makes = (slots: MealSlot[]) => weekMakes({ week: chosen.week, slots, eats: chosen.eats }, settings, library);
+    const makes = (slots: MealSlot[]) => weekMakes({ week: chosen.week, slots, snacks: chosen.snacks }, settings, library);
     const ids = [...new Set([...chosen.slots, ...makes(chosen.slots)].filter((s) => (s.slot === 'dinner' || s.slot === 'lunch' || s.slot === 'snack') && s.mode === 'cook' && s.recipe_id).map((s) => s.recipe_id!))];
     // A roast also needs its sides, which are recipes of their own (found by slug).
     const sideSlugs = new Set(chosen.slots.flatMap((s) => { const r = parseRoastChoice(s.roast); return r ? roastPartSlugs(r) : []; }));

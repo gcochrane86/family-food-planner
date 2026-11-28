@@ -6,7 +6,7 @@ import { slugify } from './mealPhotos';
 import { quickNutrition } from '../../supabase/functions/_shared/quickNutrition.ts';
 import type { AdhocItem, AdhocMeal, PrepPhoto,
   BasketRun, SainsburyOrder, Equipment, FreshStart, PantryEntry, PreparedItem, RecipeImport, Household, HouseRule, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, RecipeIngredient, RecipeStep,
-  Settings, Staple, StapleStatus, WeekPattern, WeeklyBasic, CookidooRun, RecipeEdit, RecipeRework, WeekPlanRequest, PrepAhead, SlotVersion, Eat, Partners } from './types';
+  Settings, Staple, StapleStatus, WeekPattern, WeeklyBasic, CookidooRun, RecipeEdit, RecipeRework, WeekPlanRequest, PrepAhead, SlotVersion, Partners, WeekSnack } from './types';
 import { CANCELLED } from './types';
 import type { PlanChoices } from '../../supabase/functions/_shared/planChoices.ts';
 import { COPY_UP_TO, SMALL_EDGE, smallPath } from './photos';
@@ -218,31 +218,32 @@ export const repo = {
     };
   },
 
-  async getWeek(householdId: string, weekStart: string): Promise<{ week: PlanWeek | null; slots: MealSlot[]; eats: Eat[] }> {
+  async getWeek(householdId: string, weekStart: string): Promise<{ week: PlanWeek | null; slots: MealSlot[]; snacks: WeekSnack[] }> {
     const week = must<PlanWeek | null>(await db().from('plan_weeks').select('*').eq('household_id', householdId).eq('week_start', weekStart).maybeSingle());
-    if (!week) return { week: null, slots: [], eats: [] };
-    const [slots, eats] = await Promise.all([
+    if (!week) return { week: null, slots: [], snacks: [] };
+    const [slots, snacks] = await Promise.all([
       db().from('meal_slots').select('*').eq('plan_week_id', week.id).order('date'),
-      // Each person's snacks (none before migration 0025).
-      db().from('snack_eats').select('*').eq('plan_week_id', week.id),
+      // The week's snack list (none before migration 0031).
+      db().from('week_snacks').select('id, recipe_id, make_date, batches, added_by').eq('plan_week_id', week.id),
     ]);
     return {
       week, slots: must<MealSlot[]>(slots).map((s) => ({ ...s, portions: s.portions === null ? null : Number(s.portions) })),
-      eats: eats.error ? [] : ((eats.data ?? []) as (Eat & { plan_week_id?: string })[]).map(({ plan_week_id: _w, ...e }) => ({ ...e, qty: Number(e.qty) })),
+      snacks: snacks.error ? [] : ((snacks.data ?? []) as WeekSnack[]).map((x) => ({ ...x, batches: Number(x.batches) })),
     };
   },
 
-  /** One person's snack on a day (a nudge's yes), made on `make_date` with the rest of the family's. */
-  async addSnackEat(weekId: string, eat: Eat): Promise<Eat> {
-    const { partner: _p, id: _i, ...row } = eat;
-    let res = await db().from('snack_eats').insert({ ...row, plan_week_id: weekId, added_by: 'household' }).select('*').single();
-    // Before migration 0026 there's no added_by: save it without.
-    if (res.error && /added_by/.test(res.error.message)) res = await db().from('snack_eats').insert({ ...row, plan_week_id: weekId }).select('*').single();
-    const { plan_week_id: _w, ...saved } = must<Eat & { plan_week_id?: string }>(res);
-    return { ...saved, qty: Number(saved.qty) };
+  /** Puts a snack on the week's list, made (or, quick, bought) on `make_date`. */
+  async addWeekSnack(weekId: string, snack: { recipe_id: string; make_date: string; batches: number }): Promise<WeekSnack> {
+    const saved = must<WeekSnack>(await db().from('week_snacks').insert({ ...snack, plan_week_id: weekId, added_by: 'household' })
+      .select('id, recipe_id, make_date, batches, added_by').single());
+    return { ...saved, batches: Number(saved.batches) };
   },
-  async removeSnackEat(id: string): Promise<void> {
-    must(await db().from('snack_eats').delete().eq('id', id));
+  async removeWeekSnack(id: string): Promise<void> {
+    must(await db().from('week_snacks').delete().eq('id', id));
+  },
+  /** How many batches of a snack are made, on each of its days (it becomes the household's, so a replan keeps it). */
+  async setWeekSnackBatches(ids: string[], batches: number): Promise<void> {
+    if (ids.length) must(await db().from('week_snacks').update({ batches, added_by: 'household' }).in('id', ids));
   },
   /** A quick snack: a snack recipe with one portion's items, no steps and no photo; its nutrition from the food table
    *  (or left for Claude when an item isn't in it). */

@@ -200,30 +200,42 @@ describe('snacks and nutrition (daily balance)', () => {
     parsePlan({ summary: 'A week.', dinners: [dinner('2026-11-16')], ...raw }, WEEK),
     { loadInput: async () => ({ days: 7, recipes: [{ id: 'r-curry' }] }) as never, propose: () => [] as never, choices: { prepDays: [6] } as never });
 
-  test("the save sends each person's snacks and new meal partners with the week", async () => {
+  test("the save sends the week's snack list (by title or slug) and new meal partners with the week", async () => {
     const db = tableDb({ recipes: SNACKS, members: PEOPLE, 'settings:one': { data: { breakfasts: ['Overnight oats'] } } });
     await save(db, {
-      snacks: [{ person: 'Adult A', date: '2026-11-17', slot: 'pm', recipe: 'Boiled egg', qty: 2, make_date: '2026-11-15' }],
+      snacks: [{ recipe: 'Boiled egg', make_date: '2026-11-15', batches: 2 }, { recipe: 'nuts', make_date: '2026-11-18' }],
       partners: [{ meal: 'Overnight oats', person: 'Little', recipe: 'boiled-egg', qty: 1 }],
     });
-    expect(db.rpcs.at(-1)!.args).toMatchObject({
-      p_eats: [{ date: '2026-11-17', slot: 'snack_pm', member_id: 'm-a', recipe_id: 'r-egg', qty: 2, make_date: '2026-11-15' }],
+    const args = db.rpcs.at(-1)!.args;
+    expect(args).toMatchObject({
+      p_snacks: [{ recipe_id: 'r-egg', make_date: '2026-11-15', batches: 2 }, { recipe_id: 'r-nuts', make_date: '2026-11-18', batches: 1 }],
       p_partners: { 'Overnight oats': { 'm-t': [{ recipe: 'boiled-egg', qty: 1 }] } },
     });
+    expect(args).not.toHaveProperty('p_eats');
   });
 
-  test('a nut snack for the toddler is refused, and nothing is saved', async () => {
+  test('a make day outside the week is refused, and nothing is saved', async () => {
     const db = tableDb({ recipes: SNACKS, members: PEOPLE });
-    await expect(save(db, { snacks: [{ person: 'Little', date: '2026-11-16', slot: 'am', recipe: 'nuts', qty: 1, make_date: '2026-11-15' }] }))
-      .rejects.toThrow(/isn't toddler-friendly/);
+    await expect(save(db, { snacks: [{ recipe: 'nuts', make_date: '2026-11-30' }] })).rejects.toThrow(/isn't a day to make snacks for this week/);
     expect(db.rpcs.map((r) => r.fn)).not.toContain('save_claude_week');
   });
 
   test('a snack recipe that isn’t known is refused before anything is written', async () => {
     const db = tableDb({ recipes: SNACKS, members: PEOPLE });
-    await expect(save(db, { snacks: [{ person: 'Adult A', recipe: 'mystery', date: '2026-11-16', slot: 'pm', make_date: '2026-11-15' }] }))
+    await expect(save(db, { snacks: [{ recipe: 'mystery', make_date: '2026-11-15' }] }))
       .rejects.toThrow(/No snack recipe "mystery"/);
     expect(db.rpcs).toEqual([]);
+  });
+
+  test("the context lists the snacks the household picked themselves", async () => {
+    const { planContext } = await import('./weekPlan');
+    const db = tableDb({
+      'plan_weeks:one': { id: 'w1', status: 'draft' },
+      week_snacks: [{ recipe_id: 'r-egg', make_date: '2026-11-15', batches: 2, added_by: 'household' }, { recipe_id: 'r-egg', make_date: '2026-11-18', batches: 1, added_by: 'claude' }],
+      recipes: [{ id: 'r-egg', slug: 'boiled-egg', title: 'Boiled egg', kind: 'snack', status: 'active', keeps_days: 5, toddler_ok: true, recipe_ingredients: [], nutrition: N }],
+    });
+    const ctx = await planContext(db as never, 'h1', '2026-11-16');
+    expect(ctx.householdSnacks).toEqual([{ recipe: 'boiled-egg', make_date: '2026-11-15', batches: 2 }]);
   });
 
   test('the context names each person and their partners, and counts partners in their day', async () => {
@@ -273,7 +285,7 @@ describe('snacks from any recipe, quick snacks, and the household\'s own', () =>
         { id: 'r-apple', slug: 'apple-almonds', title: 'Apple & almonds', kind: 'snack', quick: true, status: 'active', base_portions: 1, toddler_ok: false, recipe_ingredients: [], nutrition: null },
       ],
       'plan_weeks:one': { id: 'w1', status: 'draft' },
-      snack_eats: [{ date: '2026-11-17', slot: 'snack_pm', member_id: 'm-a', recipe_id: 'r-apple', qty: 1, added_by: 'household' }],
+      week_snacks: [{ recipe_id: 'r-apple', make_date: '2026-11-17', batches: 1, added_by: 'household' }],
     });
     const ctx = await planContext(db as never, 'h1', '2026-11-16');
     const oats = ctx.snackRecipes.find((r: { slug: string }) => r.slug === 'baked-oats');
@@ -281,17 +293,17 @@ describe('snacks from any recipe, quick snacks, and the household\'s own', () =>
     expect(oats.nutrition.kcal).toBe(200);
     expect(ctx.snackRecipes.find((r: { slug: string }) => r.slug === 'apple-almonds')).toMatchObject({ quick: true });
     expect(ctx.nutritionMissing.recipes).toContain('apple-almonds');
-    expect(ctx.householdSnacks).toEqual([{ person: 'Adult A', date: '2026-11-17', slot: 'pm', recipe: 'apple-almonds', qty: 1 }]);
+    expect(ctx.householdSnacks).toEqual([{ recipe: 'apple-almonds', make_date: '2026-11-17', batches: 1 }]);
   });
 
-  test("Claude's quick snack needs no make day, and a recipe that can be a snack is accepted", async () => {
+  test("Claude's quick snack is bought on its day, and a recipe that can be a snack is accepted", async () => {
     const db = tableDb({ recipes: [{ id: 'r-curry', slug: 'curry' }, { id: 'r-apple', slug: 'apple-almonds', title: 'Apple & almonds', kind: 'snack', quick: true, status: 'active' },
       { id: 'r-oats', slug: 'baked-oats', title: 'Baked oats', kind: 'component', snack_ok: true, status: 'active', keeps_days: 3 }], members: [{ id: 'm-a', name: 'Adult A', kind: 'adult' }] });
     await saveWeekPlan(db, 'h1', 'req1', '2026-11-16', parsePlan({ summary: 'A week.', dinners: [dinner('2026-11-16')], snacks: [
-      { person: 'Adult A', date: '2026-11-18', slot: 'pm', recipe: 'apple-almonds' },
-      { person: 'Adult A', date: '2026-11-17', slot: 'am', recipe: 'baked-oats', qty: 1, make_date: '2026-11-15' },
+      { recipe: 'apple-almonds', make_date: '2026-11-18' },
+      { recipe: 'baked-oats', make_date: '2026-11-15' },
     ] }, WEEK), { loadInput: async () => ({ days: 7, recipes: [{ id: 'r-curry' }] }) as never, propose: () => [] as never, choices: { prepDays: [6] } as never });
-    expect((db.rpcs.at(-1)!.args as { p_eats: unknown[] }).p_eats).toEqual([
+    expect((db.rpcs.at(-1)!.args as { p_snacks: unknown[] }).p_snacks).toEqual([
       expect.objectContaining({ recipe_id: 'r-apple', make_date: '2026-11-18' }), expect.objectContaining({ recipe_id: 'r-oats', make_date: '2026-11-15' }),
     ]);
   });

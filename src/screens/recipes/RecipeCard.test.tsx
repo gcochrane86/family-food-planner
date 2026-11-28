@@ -529,14 +529,13 @@ describe('a snack recipe opens at its planned make', () => {
     h.repo.getSettings.mockResolvedValue({ prep_days: [0] });
   });
   afterEach(() => { vi.useRealTimers(); });
-  const eat = (date: string, member_id: string) => ({ id: `${date}${member_id}`, date, slot: 'snack_am', member_id, recipe_id: 'r-balls', qty: 1, make_date: '2026-11-16' });
 
   test("today's make sets the amounts and the first tab", async () => {
     h.repo.getWeek.mockImplementation(async (_h: string, ws: string) => (ws === '2026-11-16'
-      ? { week: { id: 'w', week_start: '2026-11-16', days: 7, status: 'approved', prep_days: [0] }, slots: [], eats: ['2026-11-17', '2026-11-18'].flatMap((d) => [eat(d, 'a'), eat(d, 'b')]) }
+      ? { week: { id: 'w', week_start: '2026-11-16', days: 7, status: 'approved', prep_days: [0] }, slots: [], snacks: [{ id: 's1', recipe_id: 'r-balls', make_date: '2026-11-16', batches: 1 }] }
       : { week: null, slots: [] }) as unknown as Awaited<ReturnType<FakeRepo['getWeek']>>);
     open('r-balls');
-    // 4 needed, made as the whole batch of 20.
+    // One batch on the list: the recipe's 20.
     await screen.findByRole('tab', { name: "Mon's make · 20" });
     expect(screen.getByRole('tab', { name: "Mon's make · 20" })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('pistachios').closest('li')).toHaveTextContent('170g');

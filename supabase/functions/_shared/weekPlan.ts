@@ -7,7 +7,8 @@ import { parseChoices, type PlanChoices } from './planChoices.ts';
 import { compareTargets, dayBalance, needsEstimate, parseNutrition, personDay } from './balance.ts';
 import { snackMakeDates } from './snackPlan.ts';
 import { isSnack, snackFactor } from './snackRules.ts';
-import { parseEats, parsePartners, partnerEats, type Eat, type Partners } from './snackEats.ts';
+import { parsePartners, partnerEats, type Partners } from './snackEats.ts';
+import { parseWeekSnacks, type WeekSnack } from './weekSnacks.ts';
 import { MEAL_SPEC } from './mealSpec.ts';
 import { slotRows } from './planInput.ts';
 import { addDays, OFFICE_MAX, proposeWeek } from './planner.ts';
@@ -34,14 +35,14 @@ export interface WeekPlan {
   newRecipes: SeedRecipe[];
   /** Today's cooking: the week's own time for some days, from the household's note; null when there are none. */
   cookingMinutes: Record<string, number> | null;
-  /** Each person's snacks and new meal partners, as Claude wrote them: checked against the household on saving
+  /** The week's snack list and new meal partners, as Claude wrote them: checked against the household on saving
    *  (snackChecker). */
   snacks: unknown;
   partners: unknown;
 }
 
-/** Checks Claude's snacks and partners against the household's people and snack recipes (and the plan's new snack
- *  recipes): the snacks' recipe_id is a slug until the save resolves it. Throws words Claude can act on. */
+/** Checks Claude's snack list and partners against the household's people and snack recipes (and the plan's new
+ *  snack recipes): the snacks' recipe_id is a slug until the save resolves it. Throws words Claude can act on. */
 export async function snackChecker(db: Db, hid: string, weekStart: string, days: number, prepDays: number[],
   newRecipes: { slug?: unknown; title?: unknown; kind?: unknown; keeps_days?: unknown; toddler_ok?: unknown }[] = []) {
   const [m, r, st] = await Promise.all([
@@ -65,10 +66,9 @@ export async function snackChecker(db: Db, hid: string, weekStart: string, days:
   const data = (must(st, 'Reading settings') as { data: Record<string, unknown> } | null)?.data ?? {};
   const meals = [...new Set([...(Array.isArray(data.breakfasts) && data.breakfasts.length ? data.breakfasts : DEFAULT_BREAKFASTS), ...(Array.isArray(data.lunches) ? data.lunches : []), 'Packed lunch']
     .filter((n): n is string => typeof n === 'string' && !!n.trim()))];
-  const dates = Array.from({ length: days }, (_, i) => addDays(weekStart, i));
-  const makeDates = snackMakeDates(weekStart, days, prepDays);
-  return (raw: { snacks?: unknown; partners?: unknown }): { eats: Eat[]; partners: Partners | null } => ({
-    eats: parseEats(raw.snacks, { dates, makeDates, members, snacks: pool }),
+  void prepDays;
+  return (raw: { snacks?: unknown; partners?: unknown }): { snacks: WeekSnack[]; partners: Partners | null } => ({
+    snacks: parseWeekSnacks(raw.snacks, { weekStart, days, snacks: pool }),
     partners: parsePartners(raw.partners, { members, snacks: pool, meals }),
   });
 }
@@ -143,12 +143,12 @@ export async function planContext(db: Db, hid: string, weekStart: string) {
   const names = [...new Set([...(Array.isArray(s.breakfasts) ? s.breakfasts : []), ...(Array.isArray(s.lunches) ? s.lunches : []), 'Packed lunch']
     .filter((n): n is string => typeof n === 'string' && !!n.trim()))];
   const week = must(existing, 'Reading the week') as { id?: string; status: string } | null;
-  // Snacks the household added to this week themselves: a replan keeps them, so plan around them.
-  const own = week?.id ? await db.from('snack_eats').select('date, slot, member_id, recipe_id, qty, added_by').eq('plan_week_id', week.id).eq('added_by', 'household') : { data: [], error: null };
+  // Snacks the household put on this week's list themselves: a replan keeps them, so plan around them.
+  const own = week?.id ? await db.from('week_snacks').select('recipe_id, make_date, batches, added_by').eq('plan_week_id', week.id).eq('added_by', 'household') : { data: [], error: null };
   const slugById = new Map(everything.map((x) => [x.id, x.slug]));
-  const householdSnacks = (own.error ? [] : (own.data ?? []) as { date: string; slot: string; member_id: string; recipe_id: string; qty: number; added_by?: string }[])
+  const householdSnacks = (own.error ? [] : (own.data ?? []) as { recipe_id: string; make_date: string; batches: number; added_by?: string }[])
     .filter((e) => e.added_by === 'household')
-    .map((e) => ({ person: people.find((m) => m.id === e.member_id)?.name ?? 'someone', date: e.date, slot: e.slot === 'snack_am' ? 'am' : 'pm', recipe: slugById.get(e.recipe_id) ?? e.recipe_id, qty: Number(e.qty) }));
+    .map((e) => ({ recipe: slugById.get(e.recipe_id) ?? e.recipe_id, make_date: e.make_date, batches: Number(e.batches) }));
 
   return {
     week: {
@@ -317,10 +317,10 @@ export async function saveWeekPlan(db: Db, hid: string, requestId: string, weekS
     const chosen = plan.dinners.map((d) => ({ date: d.date, recipeId: bySlug.get(d.recipe)!, reason: d.reason }));
     const left = plan.dinners.filter((d) => !plannable.has(bySlug.get(d.recipe)!));
     if (left.length) throw new Error(`Not plannable (archived, rated 👎, or a roast or hosting recipe): ${left.map((d) => d.recipe).join(', ')}.`);
-    const checked = wantsSnacks ? (await snackChecker(db, hid, weekStart, input.days, prepDays, plan.newRecipes as never))({ snacks: plan.snacks, partners: plan.partners }) : { eats: [], partners: null };
-    const eats = checked.eats.map((e) => ({ ...e, recipe_id: bySlug.get(e.recipe_id)! }));
+    const checked = wantsSnacks ? (await snackChecker(db, hid, weekStart, input.days, prepDays, plan.newRecipes as never))({ snacks: plan.snacks, partners: plan.partners }) : { snacks: [], partners: null };
+    const snacks = checked.snacks.map((x) => ({ ...x, recipe_id: bySlug.get(x.recipe_id)! }));
     const res = await db.rpc('save_claude_week', { p_request: requestId, p_days: input.days, p_slots: propose(input, chosen), p_summary: plan.summary, p_cooking: plan.cookingMinutes,
-      ...(wantsSnacks ? { p_eats: eats, p_partners: checked.partners } : {}),
+      ...(wantsSnacks ? { p_snacks: snacks, p_partners: checked.partners } : {}),
       ...(deps.choices ? { p_office: deps.choices.office, p_prep: deps.choices.prepDays } : {}) });
     if (res.error) {
       const code = Object.keys(CLOSED).find((k) => res.error.message.includes(k));

@@ -5,6 +5,7 @@ import { daySummary } from '../../lib/weekSummary';
 import DaySheet from './DaySheet';
 import FeedbackCard from './FeedbackCard';
 import ApprovedSheet from './ApprovedSheet';
+import SnackSheet, { SnacksTile } from './SnackSheet';
 import ShoppingSheet from './ShoppingSheet';
 import ClaudeWeekNotes, { Failed, Planning, planPath, usePlanRequest } from './PlanWithClaude';
 import DayTile from './DayTile';
@@ -21,6 +22,8 @@ export default function WeekView() {
   const [open, setOpen] = useState<string | null>(null);
   const [approvedOpen, setApprovedOpen] = useState(false);
   const [shoppingOpen, setShoppingOpen] = useState(false);
+  // The week's snacks: opened from the Snacks tile, or as the step before approving a draft.
+  const [snacksOpen, setSnacksOpen] = useState<'view' | 'approve' | null>(null);
   // ?day=YYYY-MM-DD (from a preview of that day's hour) opens that day's sheet, in whichever week it's in.
   const [params, setParams] = useSearchParams();
   const askedDay = params.get('day');
@@ -141,8 +144,9 @@ export default function WeekView() {
               isNew={w.newDinners.some((n) => n.date === d)}
               ref={(el) => { tiles.current.set(d, el); }} onOpen={() => setOpen(d)} />
           ))}
+          <SnacksTile w={w} onOpen={() => setSnacksOpen('view')} />
           <WeekTile approved={w.week.status !== 'draft'} saturdayMorning={weekday === 6 && hour < 14}
-            onApprove={async () => { if (await w.approve()) setShoppingOpen(true); }} cookidoo={w.cookidoo} onRetry={() => void w.retryCookidoo()} baskets={w.baskets} shopsPerWeek={w.shopsPerWeek}
+            onApprove={() => setSnacksOpen('approve')} cookidoo={w.cookidoo} onRetry={() => void w.retryCookidoo()} baskets={w.baskets} shopsPerWeek={w.shopsPerWeek}
             onOpen={() => setApprovedOpen(true)} />
         </div>
       )}
@@ -155,6 +159,10 @@ export default function WeekView() {
       )}
 
       {w.week && w.week.status !== 'draft' && approvedOpen && <ApprovedSheet w={w} onClose={() => setApprovedOpen(false)} />}
+      {w.week && snacksOpen && (
+        <SnackSheet w={w} onClose={() => setSnacksOpen(null)}
+          onApprove={snacksOpen === 'approve' && w.week.status === 'draft' ? async () => { setSnacksOpen(null); if (await w.approve()) setShoppingOpen(true); } : undefined} />
+      )}
       {w.week && shoppingOpen && <ShoppingSheet weekStart={w.weekStart} onClose={() => setShoppingOpen(false)} />}
       {w.week && open && <DaySheet date={open} w={w} onClose={close} />}
     </section>
