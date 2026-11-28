@@ -3,7 +3,7 @@ import { parseRoastChoice, roastPartSlugs } from './roastModel';
 import { isBatchIngredient, parseBatch } from './batch';
 import { leftoverLunchPortions } from './weekSummary';
 import { coveringStaple, pantryLabel, words } from './recipes';
-import { aisle, isTapWater, measureOf, sameThing } from './aisles';
+import { aisle, isFresh, isTapWater, measureOf, sameThing } from './aisles';
 import type { OtherShop, MealSlot, PlanWeek, RecipeDetail, Staple, WeeklyBasic } from './types';
 
 export interface ShopItem {
@@ -147,7 +147,8 @@ export function buildShoppingList(
   const tue: ShopItem[] = [];
   for (const item of items.values()) {
     if (item.qty !== null) item.qty = Math.round(item.qty * 1000) / 1000;
-    (shopsPerWeek === 2 && !beforeWeek.has(item.neededBy) && weekdayIndex(item.neededBy) >= 3 ? tue : sun).push(item);
+    // With a top-up shop (Spar, Lidl), only fresh things needed from Thursday go on it: the rest keeps, so it comes on Sunday.
+    (shopsPerWeek === 2 && !beforeWeek.has(item.neededBy) && weekdayIndex(item.neededBy) >= 3 && isFresh(item.name) ? tue : sun).push(item);
   }
   // Breakfast and lunch basics: merged into a matching line in the same delivery, otherwise added.
   const counts = (unit: string) => unit !== 'g' && unit !== 'ml';

@@ -65,8 +65,8 @@ export default function Shopping() {
       <form className={`${card} grid gap-5 p-4`} onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Segmented label="Plan length" value={form.default_plan_days} onChange={(v) => set('default_plan_days', v)}
           options={[{ value: 5, label: '5 days' }, { value: 7, label: '7 days' }]} />
-        <Segmented label="Deliveries per week" value={form.shops_per_week} onChange={setShops}
-          options={[{ value: 1, label: '1' }, { value: 2, label: '2' }]} />
+        <Segmented label="Midweek top-up shop (Spar, Lidl)" value={form.shops_per_week} onChange={setShops}
+          options={[{ value: 1, label: 'No' }, { value: 2, label: 'Yes' }]} />
         {form.delivery_slots.map((slot, i) => (
           <fieldset key={i} className="grid gap-2">
             <legend className="mb-1.5 text-sm font-semibold">Delivery {i + 1}</legend>

@@ -78,7 +78,7 @@ own Chrome (Claude in Chrome), where they're already signed in to Sainsbury's.
      `unit` is one of g, kg, ml, L or each. The tool refuses links that aren't on sainsburys.co.uk and won't replace a
      pinned product.
    - **Out of stock:** pick the closest alternative that follows the house rules, and list it in the summary as
-     "X → Y". Don't record a stand-in as the saved product. If there's nothing suitable, put it on the Spar list:
+     "X → Y". Don't record a stand-in as the saved product. If there's nothing suitable, put it on the top-up list (the Spar list in the code):
      write `{"name": "Spring onions (for Monday chow mein)", "note": "Sainsbury's had none"}` to a file and run
      `npm run -s basket -- spar --household <id> < <file>`.
    - **Tiny amounts of cupboard things** (a tsp of cornflour, a splash of rice wine) that aren't on the list as

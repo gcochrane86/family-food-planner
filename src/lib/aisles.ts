@@ -67,3 +67,15 @@ export function measureOf(name: string, unit: string): [string, number] {
   const each = unit === '' ? GRAMS_EACH[sameThing(name)] : undefined;
   return each ? ['g', each] : measure(unit);
 }
+
+const CHILLED = set('milk cheese cheddar parmesan mozzarella halloumi ricotta mascarpone paneer feta gouda brie yoghurt yogurt butter cream creme fraiche kefir egg');
+
+/** Fresh, so it's bought near the day it's eaten (on the top-up list): fruit, veg, herbs, meat and fish, and chilled
+ *  dairy. Tins, dried things, pasta, rice, nuts and frozen things keep, so they come with the main delivery. */
+export function isFresh(name: string): boolean {
+  const w = words(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const a = aisle(name);
+  if (a === 0) return !has(w, NUTS);
+  if (a === 1) return has(w, CHILLED);
+  return false;
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import ErrorBanner from '../../components/ErrorBanner';
 import { formatQty } from '../../lib/recipes';
@@ -197,10 +198,16 @@ export default function Shopping({ weekStart: wanted, inSheet = false, onDone }:
     }
   }
 
-  const deliveries: Delivery[] = data?.shops === 2 ? ['sun', 'tue'] : ['sun'];
+  // One Sainsbury's delivery: a second shop is the top-up list, never sent to Sainsbury's.
+  const deliveries: Delivery[] = ['sun'];
   const sentBefore = deliveries.some((d) => { const r = runFor(d); return r?.status === 'done' || r?.status === 'failed'; });
   const sending = deliveries.some((d) => { const r = runFor(d); return r?.status === 'requested' || r?.status === 'filling'; });
   const [sent, setSent] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [tab, setTab] = useState<'list' | 'order' | null>(null);
+  // Your own top-up things (the old Spar list), kept with the household, not the week.
+  const { data: quick, setData: setQuick } = useAsync(() => repo.listQuick(hid).catch(() => []), [hid]);
+  const [newItem, setNewItem] = useState('');
   async function sendAll() {
     if (!data?.chosen?.week) return;
     setBanner(null);
@@ -219,95 +226,317 @@ export default function Shopping({ weekStart: wanted, inSheet = false, onDone }:
   const ordersFor = (d: Delivery) => orders.filter((o) => orderCovers(o, weekOf) === d);
   const loose = orders.filter((o) => orderCovers(o, weekOf) === null);
 
-  return (
+  // The Shop tab opens on tiles; each opens its own view (?view=…), so the phone's back gesture returns to the tiles.
+  const view = inSheet ? null : params.get('view');
+  const go = (v: string | null) => setParams(v ? { view: v } : {});
+
+  const quickItems = quick ?? [];
+  async function addQuick(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = newItem.trim().slice(0, 80);
+    if (!clean) return;
+    setBanner(null);
+    try { const item = await repo.addQuick(hid, clean); setQuick((l) => [...(l ?? []), item]); setNewItem(''); } catch { setBanner(SAVE_ERROR); }
+  }
+  async function tickQuick(id: string, done: boolean) {
+    setQuick((l) => (l ?? []).map((i) => (i.id === id ? { ...i, done } : i)));
+    try { await repo.setQuickDone(id, done); } catch { setQuick((l) => (l ?? []).map((i) => (i.id === id ? { ...i, done: !done } : i))); setBanner(SAVE_ERROR); }
+  }
+  async function clearTicked() {
+    setBanner(null);
+    try {
+      await repo.clearQuickDone(hid);
+      setQuick((l) => (l ?? []).filter((i) => !i.done));
+    } catch { setBanner(SAVE_ERROR); }
+  }
+
+  const sunItems = list ? (data?.shops === 2 ? list.sun : [...list.sun, ...list.tue]) : [];
+  const topUp = data?.shops === 2 && list ? list.tue : [];
+  const toCheck = checks.filter((c) => answerOf(c.stapleId) === null).length;
+  const topUpLeft = topUp.filter((i) => !isTicked('tue', i)).length + quickItems.filter((i) => !i.done).length;
+  const sunOrders = ordersFor('sun');
+  const sunRun = runFor('sun');
+  const blocked = unchecked.length > 0;
+
+  /** The Sainsbury's tile's one line: the order once there is one, else where the fill has got to, else the list. */
+  function sainsburysLine(): { text: string; pct: number | null; warn: boolean } {
+    const o = sunOrders[0];
+    if (o) return { text: o.status === 'cancelled' ? 'Order cancelled' : `${o.status === 'picked' ? '✓ Picked: on its way' : '✓ Order confirmed'}${o.slot ? ` · ${o.slot}` : ''}`, pct: null, warn: o.status === 'cancelled' };
+    if (sunRun?.status === 'requested' || sunRun?.status === 'filling') {
+      const v = runView(sunRun, Date.now());
+      return { text: v.warning ?? `${v.label}${v.item ? ` · ${v.item}` : ''}`, pct: sunRun.status === 'filling' ? v.pct ?? 0 : null, warn: !!v.warning };
+    }
+    if (sunRun?.status === 'done') return { text: "✓ In your trolley: check out on Sainsbury's", pct: null, warn: false };
+    if (sunRun?.status === 'failed') return { text: "Didn't finish: tap to see why", pct: null, warn: true };
+    if (blocked || toCheck) return { text: `${sunItems.length} items · check the cupboard first`, pct: null, warn: false };
+    return { text: `${sunItems.length} items · ready to send`, pct: null, warn: false };
+  }
+
+  const back = (title: string, sub?: string) => (
+    <div className="grid gap-1">
+      <button type="button" onClick={() => go(null)} className="justify-self-start min-h-11 font-semibold text-accent">‹ Shop</button>
+      <h2 className="m-0 text-2xl font-bold">{title}</h2>
+      {sub && <p className="m-0 text-sm text-muted">{sub}</p>}
+    </div>
+  );
+  const tile = 'grid min-h-[140px] content-start gap-1 rounded-[20px] bg-surface p-4 text-left shadow-sm';
+
+  const freezerCheck = unchecked.length > 0 && (
+    <section aria-label="Check the freezer first" className="grid gap-2 rounded-2xl border border-yolk bg-yolk-soft p-4">
+      <h2 className="m-0 text-lg font-bold">Check the freezer first</h2>
+      <p className="m-0 text-sm">These dinners use a batch from the freezer, so their ingredients aren't on the list. Is each one really there?</p>
+      {unchecked.map((s) => {
+        const r = data?.recipes?.get(s.recipe_id ?? '');
+        const name = parseBatch(r?.batch)?.name ?? r?.title ?? 'A batch';
+        const day = new Date(`${s.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+        return (
+          <div key={s.date} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2">
+            <span className="font-semibold">{name} · for {day}</span>
+            <span className="flex gap-2">
+              <button type="button" className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink" onClick={() => void freezerAnswer(s, true)}>It's there</button>
+              <button type="button" className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold" onClick={() => void freezerAnswer(s, false)}>Not there</button>
+            </span>
+          </div>
+        );
+      })}
+    </section>
+  );
+  const cupboard = checks.length > 0 && <CupboardCheckList checks={checks} answerOf={answerOf} onAnswer={(id, v) => void answer(id, v)} onConfirmRest={(ids) => void confirmRest(ids)} />;
+  const otherShopList = (o: { name: string; day: number | null; items: ShopItem[] }) => (
+    <ul className="m-0 list-none divide-y divide-line rounded-2xl border border-line bg-surface p-0">
+      {o.items.map((item) => (
+        <li key={item.key} className="px-4 py-2.5"><b>{formatQty(item.qty, item.unit, item.approx)} {item.name}</b> <span className="text-sm text-muted">for {item.forMeals.join(', ')}</span></li>
+      ))}
+    </ul>
+  );
+  const goingSwitch = (shop: OtherShop) => {
+    const on = shop.weeks.includes(weekStart);
+    return (
+      <div key={shop.name} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 text-sm">
+        <span>Going to the {shop.name} this week? <span className="text-muted">({shop.buys.join(', ')})</span></span>
+        <button type="button" role="switch" aria-checked={on} aria-label={`Going to the ${shop.name} this week`} onClick={() => void goingThisWeek(shop)} className={switchClasses(on)}>
+          <span className={`inline-block h-5 w-5 rounded-full bg-surface shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
+        </button>
+      </div>
+    );
+  };
+  const dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  const status = (
     <>
       {error && <ErrorBanner message={error} onRetry={reload} />}
       {banner && <ErrorBanner message={banner} />}
       {loading && !error && <p className="text-muted">Loading…</p>}
-      {loose.map((o) => <OrderCard key={o.id} order={o} />)}
+    </>
+  );
+
+  // The sheet after Approve week: the checks, the Sainsbury's list and one Send.
+  if (inSheet) {
+    return (
+      <>
+        {status}
+        {!loading && data && !data.chosen && <p className="m-0 font-semibold">Approve next week's menu to make the list.</p>}
+        {freezerCheck}
+        {cupboard}
+        {list && <Section d="sun" title="Sainsbury's" items={sunItems} isTicked={isTicked} toggle={toggle} run={sunRun} onReady={ready} products={data!.products} blocked={blocked} showRun={false} />}
+        {list && (
+          <div className="sticky bottom-0 grid gap-2 bg-bg pt-2">
+            {sent || sending ? (
+              <>
+                <p role="status" className="m-0 rounded-xl bg-evening-soft px-3 py-2 text-sm">Sent. Claude starts filling your trolley in a few seconds while your Mac is on.</p>
+                <button type="button" onClick={onDone} className="min-h-12 rounded-2xl bg-accent font-bold text-accent-ink">Done</button>
+              </>
+            ) : (
+              <>
+                <button type="button" disabled={blocked} onClick={() => void sendAll()} className="min-h-12 rounded-2xl bg-accent font-bold text-accent-ink disabled:opacity-50">
+                  {sentBefore ? "Send to Sainsbury's again" : "Send to Sainsbury's"}
+                </button>
+                {blocked && <p className="m-0 text-center text-sm text-muted">Check the freezer first.</p>}
+                <button type="button" onClick={onDone} className="min-h-11 font-semibold text-accent">Not now</button>
+              </>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (view === 'sainsburys') {
+    const showOrder = sunOrders.length > 0 && tab !== 'list';
+    return (
+      <>
+        {back("Sainsbury's", `${sunItems.length} items for the week`)}
+        {status}
+        <section aria-label="Sainsbury's" className="grid gap-3">
+        {loose.map((o) => <OrderCard key={o.id} order={o} />)}
+        {list && <RunStatus run={sunRun} onReady={() => void ready('sun')} blocked={blocked || toCheck > 0} />}
+        {sunOrders.length > 0 && (
+          <div role="group" aria-label="Show" className="flex gap-2">
+            <button type="button" aria-pressed={!showOrder} onClick={() => setTab('list')} className={`min-h-10 flex-1 rounded-full font-semibold ${!showOrder ? 'bg-ink text-bg' : 'border border-line bg-surface'}`}>What's going in</button>
+            <button type="button" aria-pressed={showOrder} onClick={() => setTab('order')} className={`min-h-10 flex-1 rounded-full font-semibold ${showOrder ? 'bg-ink text-bg' : 'border border-line bg-surface'}`}>The order</button>
+          </div>
+        )}
+        {showOrder ? sunOrders.map((o) => <OrderCard key={o.id} order={o} />)
+          : list && <Section d="sun" title="What's going in" items={sunItems} isTicked={isTicked} toggle={toggle} run={sunRun} onReady={ready} products={data!.products} blocked={blocked} showRun={false} />}
+        </section>
+      </>
+    );
+  }
+
+  if (view === 'topup') {
+    // Fresh things for later in the week, by the day they're needed, then anything you've added.
+    const byDay = new Map<string, ShopItem[]>();
+    for (const i of [...topUp].sort((a, b) => (a.neededBy || '9').localeCompare(b.neededBy || '9'))) {
+      const label = i.neededBy ? `Get by ${dayName[(new Date(`${i.neededBy}T00:00:00Z`).getUTCDay() + 6) % 7]}` : 'This week';
+      byDay.set(label, [...(byDay.get(label) ?? []), i]);
+    }
+    return (
+      <>
+        {back('Top-up list', "Fresh things for later in the week, plus anything you add. Spar, Lidl, wherever's handy.")}
+        {status}
+        <form className="flex gap-2" onSubmit={(e) => void addQuick(e)}>
+          <input aria-label="Add to the top-up list" placeholder="Add something, e.g. milk" maxLength={200} autoFocus={params.get('add') === '1'}
+            className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 py-2.5" value={newItem} onChange={(e) => setNewItem(e.target.value)} />
+          <button type="submit" disabled={!newItem.trim()} className="rounded-xl bg-accent px-4 py-2.5 font-semibold text-accent-ink disabled:opacity-60">Add</button>
+        </form>
+        {[...byDay].map(([label, items]) => (
+          <section key={label} aria-label={label} className="grid gap-1">
+            <h3 className="m-0 mt-1 text-sm font-semibold text-muted">{label}</h3>
+            <ul className="m-0 list-none divide-y divide-line rounded-2xl border border-line bg-surface p-0">
+              {items.map((item) => {
+                const done = isTicked('tue', item);
+                const amount = formatQty(item.qty, item.unit, item.approx);
+                return (
+                  <li key={item.key}>
+                    <label className="flex cursor-pointer items-start gap-3 px-4 py-2.5">
+                      <input type="checkbox" className="mt-1 h-5 w-5 accent-[var(--accent)]" checked={done} onChange={() => void toggle('tue', item)} aria-label={`${amount} ${item.name}`.trim()} />
+                      <span className="min-w-0">
+                        <span className={`block font-semibold ${done ? 'text-muted line-through' : ''}`}>{amount ? `${amount} ${item.name}` : item.name}</span>
+                        {item.forMeals.length > 0 && <span className="block text-[12.5px] text-muted">for {item.forMeals.join(', ')}</span>}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+        {quickItems.length > 0 && (
+          <section aria-label="Added by you" className="grid gap-1">
+            <h3 className="m-0 mt-1 text-sm font-semibold text-muted">Added by you</h3>
+            <ul className="m-0 list-none divide-y divide-line rounded-2xl border border-line bg-surface p-0">
+              {quickItems.map((i) => (
+                <li key={i.id}>
+                  <label className="flex cursor-pointer items-start gap-3 px-4 py-2.5">
+                    <input type="checkbox" className="mt-1 h-5 w-5 accent-[var(--accent)]" checked={i.done} aria-label={i.name} onChange={(e) => void tickQuick(i.id, e.target.checked)} />
+                    <span className="min-w-0">
+                      <span className={`block font-semibold ${i.done ? 'text-muted line-through' : ''}`}>{i.name}</span>
+                      {i.note && <span className="block text-[12.5px] text-muted">{i.note}</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {quickItems.some((i) => i.done) && <button type="button" onClick={() => void clearTicked()} className="justify-self-start min-h-11 font-semibold text-accent">Clear ticked</button>}
+        {!topUp.length && !quickItems.length && <p className="m-0 text-muted">Nothing on it yet.</p>}
+      </>
+    );
+  }
+
+  if (view === 'cupboard') {
+    return (
+      <>
+        {back('Check the cupboard', "The menu uses these and the pantry says you have them. Anything you need goes on Sainsbury's.")}
+        {status}
+        {freezerCheck}
+        {cupboard}
+        {!blocked && !toCheck && list && (
+          <button type="button" onClick={() => go('sainsburys')} className="min-h-12 rounded-2xl bg-accent font-bold text-accent-ink">All checked: on to Sainsbury's</button>
+        )}
+      </>
+    );
+  }
+
+  const shopView = view?.startsWith('shop:') ? view.slice(5) : null;
+  if (shopView) {
+    const o = list?.others.find((x) => x.name === shopView);
+    const some = shopsNow.find((s) => s.name === shopView && s.sometimes);
+    return (
+      <>
+        {back(shopView, o?.day !== null && o?.day !== undefined ? dayName[o.day] : undefined)}
+        {status}
+        {some && goingSwitch(some)}
+        {o ? otherShopList(o) : <p className="m-0 text-muted">Nothing from here this week.</p>}
+      </>
+    );
+  }
+
+  // The tiles.
+  const line = sainsburysLine();
+  return (
+    <>
+      {status}
       {!loading && data && !data.chosen && (
         <div className="rounded-2xl border border-dashed border-line p-6">
           <p className="m-0 font-semibold">{data.draft ? "Approve next week's menu to make the list." : 'No menu yet. Your first menu arrives Friday at 7pm.'}</p>
         </div>
       )}
-      {unchecked.length > 0 && (
-        <section aria-label="Check the freezer first" className="grid gap-2 rounded-2xl border border-yolk bg-yolk-soft p-4">
-          <h2 className="m-0 text-lg font-bold">Check the freezer first</h2>
-          <p className="m-0 text-sm">These dinners use a batch from the freezer, so their ingredients aren't on the list. Is each one really there?</p>
-          {unchecked.map((s) => {
-            const r = data?.recipes?.get(s.recipe_id ?? '');
-            const name = parseBatch(r?.batch)?.name ?? r?.title ?? 'A batch';
-            const day = new Date(`${s.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
-            return (
-              <div key={s.date} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2">
-                <span className="font-semibold">{name} · for {day}</span>
-                <span className="flex gap-2">
-                  <button type="button" className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink" onClick={() => void freezerAnswer(s, true)}>It's there</button>
-                  <button type="button" className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold" onClick={() => void freezerAnswer(s, false)}>Not there</button>
-                </span>
-              </div>
-            );
-          })}
-        </section>
+      {(blocked || toCheck > 0) && (
+        <button type="button" onClick={() => go('cupboard')} className="flex items-center justify-between gap-3 rounded-[18px] border border-yolk bg-yolk-soft px-4 py-3.5 text-left">
+          <span className="grid gap-0.5">
+            <b>{blocked ? 'Check the freezer first' : 'Check the cupboard first'}</b>
+            <span className="text-[13px]">{blocked ? 'A dinner uses a batch from the freezer' : `${toCheck} thing${toCheck === 1 ? '' : 's'} the menu needs that you might have`}</span>
+          </span>
+          <span className="font-display text-2xl font-extrabold">{blocked ? unchecked.length : toCheck}</span>
+        </button>
       )}
-      {checks.length > 0 && <CupboardCheckList checks={checks} answerOf={answerOf} onAnswer={(id, v) => void answer(id, v)} onConfirmRest={(ids) => void confirmRest(ids)} />}
-      {shopsNow.filter((s) => s.sometimes).map((shop) => {
-        const on = shop.weeks.includes(weekStart);
-        return list && (
-          <div key={shop.name} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 text-sm">
-            <span>Going to the {shop.name} this week? <span className="text-muted">({shop.buys.join(', ')})</span></span>
-            <button type="button" role="switch" aria-checked={on} aria-label={`Going to the ${shop.name} this week`} onClick={() => void goingThisWeek(shop)} className={switchClasses(on)}>
-              <span className={`inline-block h-5 w-5 rounded-full bg-surface shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
-            </button>
-          </div>
-        );
-      })}
-      {list?.others.map((o) => {
-        const title = `${o.name}${o.day !== null ? ` (${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][o.day]})` : ''}`;
-        return (
-          <section key={o.name} aria-label={title} className="grid gap-2">
-            <h2 className="text-xl font-bold">{title}</h2>
-            <ul className="m-0 list-none divide-y divide-line rounded-2xl border border-line bg-surface p-0">
-              {o.items.map((item) => (
-                <li key={item.key} className="px-4 py-2.5"><b>{formatQty(item.qty, item.unit, item.approx)} {item.name}</b> <span className="text-sm text-muted">for {item.forMeals.join(', ')}</span></li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-      {list && (data?.shops === 2 ? (
-        <>
-          {ordersFor('sun').length ? ordersFor('sun').map((o) => <OrderCard key={o.id} order={o} />)
-            : <Section d="sun" title="Sunday delivery" items={list.sun} isTicked={isTicked} toggle={toggle} run={runFor('sun')} onReady={ready} products={data.products} blocked={unchecked.length > 0} showRun={!inSheet} />}
-          {ordersFor('tue').length ? ordersFor('tue').map((o) => <OrderCard key={o.id} order={o} />)
-            : <Section d="tue" title="Tuesday delivery" items={list.tue} isTicked={isTicked} toggle={toggle} run={runFor('tue')} onReady={ready} products={data.products} blocked={unchecked.length > 0} showRun={!inSheet} />}
-        </>
-      ) : (
-        [...ordersFor('sun'), ...ordersFor('tue')].length ? [...ordersFor('sun'), ...ordersFor('tue')].map((o) => <OrderCard key={o.id} order={o} />) :
-        <Section d="sun" title="Your shop" items={[...list.sun, ...list.tue]} isTicked={isTicked} toggle={toggle} run={runFor('sun')} onReady={ready} products={data!.products} blocked={unchecked.length > 0} showRun={!inSheet} />
-      ))}
-      {list && <p className="text-sm text-muted">Made from the approved menu's dinners plus your weekly basics (Settings → Weekly basics).</p>}
-      {inSheet && list && (
-        <div className="sticky bottom-0 grid gap-2 bg-bg pt-2">
-          {sent || sending ? (
-            <>
-              <p role="status" className="m-0 rounded-xl bg-evening-soft px-3 py-2 text-sm">
-                Sent. Claude starts filling {deliveries.length === 2 ? 'both trolleys' : 'your trolley'} in a few seconds while your Mac is on.
-              </p>
-              <button type="button" onClick={onDone} className="min-h-12 rounded-2xl bg-accent font-bold text-accent-ink">Done</button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={unchecked.length > 0} onClick={() => void sendAll()}
-                className="min-h-12 rounded-2xl bg-accent font-bold text-accent-ink disabled:opacity-50">
-                {sentBefore ? "Send to Sainsbury's again" : "Send to Sainsbury's"}
-              </button>
-              {unchecked.length > 0 && <p className="m-0 text-center text-sm text-muted">Check the freezer first.</p>}
-              <button type="button" onClick={onDone} className="min-h-11 font-semibold text-accent">Not now</button>
-            </>
+      {list && (
+        <button type="button" onClick={() => go('sainsburys')} className="grid gap-2 rounded-[22px] bg-accent p-[18px] text-left text-accent-ink">
+          <span className="flex items-baseline justify-between"><span className="font-display text-[22px] font-extrabold">Sainsbury's</span><span className="text-[13px] opacity-90">Delivery</span></span>
+          {line.pct !== null && (
+            <span role="progressbar" aria-label="Filling your trolley" aria-valuemin={0} aria-valuemax={100} aria-valuenow={line.pct} className="block h-2 overflow-hidden rounded-full bg-accent-ink/25">
+              <span className="block h-2 bg-accent-ink" style={{ width: `${Math.max(line.pct, 3)}%` }} />
+            </span>
           )}
-        </div>
+          <span className={`text-[15px] ${line.warn ? 'font-semibold' : ''}`}>{line.text}</span>
+        </button>
       )}
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" onClick={() => go('topup')} className={tile}>
+          <span className="font-display text-[19px] font-extrabold text-teal">Top-up list</span>
+          <span className="text-[13px] text-muted">Spar, Lidl, wherever's handy</span>
+          <span className="mt-auto font-display text-3xl font-extrabold">{topUpLeft}</span>
+          <span className="text-[13px] text-muted">to get</span>
+        </button>
+        {list?.others.map((o) => (
+          <button key={o.name} type="button" onClick={() => go(`shop:${o.name}`)} className={tile}>
+            <span className="font-display text-[19px] font-extrabold text-evening">{o.name}</span>
+            {o.day !== null && <span className="text-[13px] text-muted">{dayName[o.day]}</span>}
+            <span className="mt-auto font-display text-3xl font-extrabold">{o.items.length}</span>
+            <span className="text-[13px] text-muted">to get</span>
+          </button>
+        ))}
+        {list && shopsNow.filter((s) => s.sometimes && !s.weeks.includes(weekStart)).map((s) => (
+          <button key={s.name} type="button" onClick={() => go(`shop:${s.name}`)} className={tile}>
+            <span className="font-display text-[19px] font-extrabold text-evening">{s.name}</span>
+            <span className="text-[13px] text-muted">Going this week?</span>
+          </button>
+        ))}
+        {checks.length > 0 && (
+          <button type="button" onClick={() => go('cupboard')} className={tile}>
+            <span className="font-display text-[19px] font-extrabold text-yolk">Cupboard</span>
+            <span className="text-[13px] text-muted">What the menu needs that you keep in</span>
+            <span className="mt-auto text-sm font-bold">{toCheck ? `${toCheck} to check` : '✓ All checked'}</span>
+          </button>
+        )}
+        <button type="button" onClick={() => setParams({ view: 'topup', add: '1' })} className="grid min-h-[140px] content-start gap-1 rounded-[20px] border-2 border-dashed border-line p-4 text-left">
+          <span className="font-display text-[19px] font-extrabold text-accent">+ Add</span>
+          <span className="text-[13px] text-muted">Ran out of something? It goes on the top-up list</span>
+        </button>
+      </div>
+      {list && <p className="m-0 text-sm text-muted">Made from the approved menu and your weekly basics. Tap a tile to open it.</p>}
     </>
   );
 }

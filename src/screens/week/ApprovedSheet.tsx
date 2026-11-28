@@ -26,8 +26,8 @@ export default function ApprovedSheet({ w, onClose }: { w: WeekState; onClose: (
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
   const title = `${w.shown === 'next' ? 'Next week' : 'This week'}: approved`;
-  const deliveries: { d: BasketRun['delivery']; name: string }[] = w.shopsPerWeek === 1
-    ? [{ d: 'sun', name: 'Your shop' }] : [{ d: 'sun', name: 'Sunday delivery' }, { d: 'tue', name: 'Tuesday delivery' }];
+  // One Sainsbury's delivery; a second shop is the top-up list on the Shop tab, never sent to Sainsbury's.
+  const deliveries: { d: BasketRun['delivery']; name: string }[] = [{ d: 'sun', name: "Sainsbury's" }];
 
   return createPortal(
     <div className="fixed inset-0 z-30 grid items-end justify-items-center bg-black/45 md:items-center"

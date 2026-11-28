@@ -38,6 +38,13 @@ test('staples you have are left off; low ones are added', () => {
   expect(list.sun.find((i) => i.name === 'Paprika')!.forMeals).toEqual(['Cupboard: running low']);
 });
 
+test('with a top-up shop, fresh things needed Thursday onwards go on the top-up list; tins and dry things still come on Sunday', () => {
+  const tinned = { ...recipe('chilli', 4, [['beef mince', 500, 'g'], ['tinned tomatoes', 400, 'g'], ['basmati rice', 300, 'g'], ['coriander', 1, 'bunch'], ['milk', 200, 'ml']]) };
+  const list = buildShoppingList([dinner('2026-10-22', 'chilli', 4)], new Map([...recipes, ['chilli', tinned]]), [], 2);
+  expect(list.tue.map((i) => i.name).sort()).toEqual(['beef mince', 'coriander', 'milk']);
+  expect(list.sun.map((i) => i.name).sort()).toEqual(['basmati rice', 'tinned tomatoes']);
+});
+
 test('with two shops, things needed Thursday onwards come on Tuesday', () => {
   const list = buildShoppingList([dinner('2026-10-19', 'curry', 6), dinner('2026-10-22', 'stew', 4)], recipes, staples, 2);
   expect(list.tue.map((i) => i.name)).toContain('beef');
@@ -278,9 +285,9 @@ describe('snack makes', () => {
     ...dinner(date, 'hummus', portions, mode), slot: 'snack_am', source_date: source,
   });
   const withSnacks = new Map([...recipes, ['hummus', hummus]]);
-  test('a midweek make is bought with Tuesday’s delivery, scaled to its portions; the days it covers add nothing', () => {
+  test('a midweek make is bought scaled to its portions (tins with Sunday’s delivery); the days it covers add nothing', () => {
     const list = buildShoppingList([dinner('2026-10-19', 'curry', 6), snack('2026-10-22', 'cook', 12), snack('2026-10-23', 'leftovers', null, '2026-10-22')], withSnacks, [], 2);
-    const chickpeas = list.tue.find((i) => i.name === 'chickpeas')!;
+    const chickpeas = list.sun.find((i) => i.name === 'chickpeas')!;
     expect(chickpeas.qty).toBe(800);
     expect(chickpeas.forMeals).toEqual(['Thu snack: hummus']);
   });
