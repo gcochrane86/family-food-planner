@@ -59,22 +59,22 @@ describe('approving opens your shopping', () => {
     return screen.findByRole('dialog', { name: 'Your shopping' });
   };
 
-  test('the sheet shows each delivery’s list, and Not now closes it', async () => {
+  test("the sheet shows the Sainsbury's list (the top-up list stays on the Shop tab), and Not now closes it", async () => {
     const sheet = await approve();
-    expect(await within(sheet).findByRole('region', { name: 'Sunday delivery' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('region', { name: 'Tuesday delivery' })).toBeInTheDocument();
+    expect(await within(sheet).findByRole('region', { name: "Sainsbury's" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('region', { name: /Tuesday|Top-up/ })).not.toBeInTheDocument();
     expect(within(sheet).queryByRole('button', { name: "Ready for Sainsbury's" })).not.toBeInTheDocument();
     await user().click(within(sheet).getByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('dialog', { name: 'Your shopping' })).not.toBeInTheDocument();
     expect(h.repo.requestRun).not.toHaveBeenCalled();
   });
 
-  test("Send to Sainsbury's asks for both deliveries at once", async () => {
+  test("Send to Sainsbury's asks for the one Sainsbury's delivery", async () => {
     const sheet = await approve();
     await user().click(await within(sheet).findByRole('button', { name: "Send to Sainsbury's" }));
     expect(h.repo.requestRun).toHaveBeenCalledWith('w-next', 'sun', true);
-    expect(h.repo.requestRun).toHaveBeenCalledWith('w-next', 'tue', true);
-    expect(await within(sheet).findByText(/Claude starts filling both trolleys in a few seconds/)).toBeInTheDocument();
+    expect(h.repo.requestRun).not.toHaveBeenCalledWith('w-next', 'tue', true);
+    expect(await within(sheet).findByText(/Claude starts filling your trolley in a few seconds/)).toBeInTheDocument();
     await user().click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog', { name: 'Your shopping' })).not.toBeInTheDocument();
   });
@@ -950,8 +950,8 @@ describe("Sainsbury's and Cookidoo ticks on the week tile", () => {
     expect(await show([basket('sun', 'done'), basket('tue', 'done')])).toHaveTextContent("✓ In Sainsbury's");
   });
 
-  test('one of two deliveries filled says which', async () => {
-    expect(await show([basket('sun', 'done')])).toHaveTextContent("✓ Sunday in Sainsbury's · Tuesday not yet");
+  test('with a top-up shop, the Sunday Sainsbury\'s fill is all there is (the top-up is never filled)', async () => {
+    expect(await show([basket('sun', 'done')])).toHaveTextContent("✓ In Sainsbury's");
   });
 
   test('a fill under way, waiting or failed says so', async () => {
@@ -1032,7 +1032,8 @@ describe('the approved pop-up', () => {
 
   test("shows where Sainsbury's and Cookidoo have got to, and sends a delivery to Sainsbury's again", async () => {
     const pop = await openApproved([run('sun', 'failed', 'Sainsbury\'s was signed out'), run('tue', 'done')]);
-    const sun = within(pop).getByRole('group', { name: 'Sunday delivery' });
+    const sun = within(pop).getByRole('group', { name: "Sainsbury's" });
+    expect(within(pop).queryByRole('group', { name: /Tuesday/ })).not.toBeInTheDocument();
     expect(sun).toHaveTextContent(/signed out/);
     expect(within(pop).getByRole('group', { name: 'Cookidoo' })).toHaveTextContent('✓ In Cookidoo');
     await user().click(within(sun).getByRole('button', { name: "Send to Sainsbury's again" }));
@@ -1042,7 +1043,7 @@ describe('the approved pop-up', () => {
 
   test('a delivery never sent points to the Shop tab, where the freezer check is', async () => {
     const pop = await openApproved([]);
-    const sun = within(pop).getByRole('group', { name: 'Sunday delivery' });
+    const sun = within(pop).getByRole('group', { name: "Sainsbury's" });
     expect(within(sun).queryByRole('button', { name: /Send to Sainsbury's/ })).not.toBeInTheDocument();
     expect(within(sun).getByRole('link', { name: 'Open the Shop tab' })).toBeInTheDocument();
   });

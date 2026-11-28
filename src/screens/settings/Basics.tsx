@@ -7,7 +7,7 @@ import { button, card, input, Page, primary } from './ui';
 import { SAVE_ERROR, useAsync } from './useAsync';
 
 const UNITS: [string, string][] = [['', 'each'], ['g', 'g'], ['ml', 'ml']];
-const DELIVERIES: [WeeklyBasic['delivery'], string][] = [['sun', 'Sunday'], ['tue', 'Tuesday'], ['split', 'Half each']];
+const DELIVERIES: [WeeklyBasic['delivery'], string][] = [['sun', "Sainsbury's"], ['tue', 'Top-up'], ['split', 'Half each']];
 
 export default function Basics() {
   const { householdId } = useAuth();

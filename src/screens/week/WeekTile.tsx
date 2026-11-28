@@ -5,21 +5,14 @@ const COOKIDOO: Record<CookidooRun['status'], string> = {
   requested: 'Cookidoo: waiting for Claude', filling: 'Cookidoo: sending…', done: '✓ In Cookidoo', failed: "Cookidoo didn't sync",
 };
 
-const DAY: Record<BasketRun['delivery'], string> = { sun: 'Sunday', tue: 'Tuesday' };
-
-/** Where the week's Sainsbury's fills have got to, across its deliveries. */
-export function sainsburysTick(runs: BasketRun[], shopsPerWeek: 1 | 2): { text: string; done: boolean; failed: boolean } {
-  const deliveries: BasketRun['delivery'][] = shopsPerWeek === 1 ? ['sun'] : ['sun', 'tue'];
-  const status = deliveries.map((d) => runs.find((r) => r.delivery === d)?.status ?? null);
+/** Where the week's Sainsbury's fill has got to. There's one Sainsbury's delivery: a second shop is a top-up list
+ *  (Spar, Lidl), never filled by Claude. */
+export function sainsburysTick(runs: BasketRun[], _shopsPerWeek: 1 | 2 = 1): { text: string; done: boolean; failed: boolean } {
+  const status = [runs.find((r) => r.delivery === 'sun')?.status ?? null];
   if (status.includes('failed')) return { text: "Sainsbury's didn't finish", done: false, failed: true };
   if (status.includes('filling')) return { text: "Sainsbury's: filling…", done: false, failed: false };
   if (status.includes('requested')) return { text: "Sainsbury's: waiting for Claude", done: false, failed: false };
   if (status.every((s) => s === 'done')) return { text: "✓ In Sainsbury's", done: true, failed: false };
-  if (status.some((s) => s === 'done')) {
-    const filled = deliveries.filter((_, i) => status[i] === 'done').map((d) => DAY[d]).join(' and ');
-    const not = deliveries.filter((_, i) => status[i] !== 'done').map((d) => DAY[d]).join(' and ');
-    return { text: `✓ ${filled} in Sainsbury's · ${not} not yet`, done: false, failed: false };
-  }
   return { text: "○ Sainsbury's: not filled yet", done: false, failed: false };
 }
 

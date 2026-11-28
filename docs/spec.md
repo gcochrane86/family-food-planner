@@ -433,6 +433,8 @@ Sainsbury's emails you about substitutions and missing items on delivery day, be
 - **Recipe changes apply to this week only.** They're stored as adjustments on the meal slot, so the recipe card and cook mode show *"This week: chicken thighs (substitution)"* with the changed step highlighted.
 
 ### Spar quick shop (5-minute walk)
+*Since 28 Nov 2026:* there is one Sainsbury's delivery a week. The second shop is the Shop tab's **top-up list** (Spar, Lidl, wherever's handy): the fresh things needed from Thursday, plus anything added by hand (the old Spar list). The Shop tab opens on tiles: the cupboard check, Sainsbury's, the top-up list, other shops and + Add.
+
 A Spar is close enough to cover gaps at short notice, so the app keeps a separate **Spar list**:
 - **What goes on it:** anything missing or used up and needed **within 48 hours**, where waiting for the next Sainsbury's delivery isn't an option. Examples: a missing herb, milk running out, an extra onion for guests.
 - **Sources:** substitution emails, "we're out of…" taps, the kitchen assistant ("we've no eggs for tomorrow"), and last-minute guest requests that need more of something.
