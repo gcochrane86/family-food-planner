@@ -409,6 +409,20 @@ test('0029: what is already in Cookidoo becomes each recipe\'s first copy, and M
   expect(await one(OWNER, `select cookidoo_portions from meal_slots where plan_week_id = '${wid}'`)).toBe(4);
 });
 
+test("0033: sending one recipe to Cookidoo: the household's own recipe, one waiting at a time", async () => {
+  const { hid, rid } = await recipeFor(OWNER);
+  const sid = await one(OWNER, `insert into cookidoo_sends (household_id, recipe_id, portions) values ('${hid}', '${rid}', 4) returning id`);
+  expect(await one(OWNER, `select status from cookidoo_sends where id = '${sid}'`)).toBe('requested');
+  expect(await fails(OWNER, `insert into cookidoo_sends (household_id, recipe_id, portions) values ('${hid}', '${rid}', 6)`)).toMatch(/duplicate key/);
+  await as(OWNER, `update cookidoo_sends set status = 'done' where id = '${sid}'`);
+  await as(OWNER, `insert into cookidoo_sends (household_id, recipe_id, portions) values ('${hid}', '${rid}', 6)`);
+  expect(await fails(OWNER, `insert into cookidoo_sends (household_id, recipe_id, portions, status) values ('${hid}', '${rid}', 0, 'done')`)).toMatch(/check constraint/);
+  expect(await as(STRANGER, 'select * from cookidoo_sends')).toHaveLength(0);
+  const theirs = (await recipeFor(PARTNER)).rid;
+  expect(await fails(OWNER, `insert into cookidoo_sends (household_id, recipe_id, portions) values ('${hid}', '${theirs}', 4)`)).toMatch(/row-level security/);
+  expect(await fails(STRANGER, `insert into cookidoo_sends (household_id, recipe_id, portions) values ('${hid}', '${rid}', 4)`)).toMatch(/row-level security/);
+});
+
 test("0032: an ad-hoc meal can carry tonight's version, and only its household sees it", async () => {
   const { hid, rid } = await recipeFor(OWNER);
   const mid = await one(OWNER, `insert into adhoc_meals (household_id, recipe_id, meal, portions) values ('${hid}', '${rid}', 'dinner', 4) returning id`);

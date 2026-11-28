@@ -45,6 +45,7 @@ describe('jobs', () => {
     expect(jobFor('fresh:a')).toBe('basket');
     expect(jobFor('cookidoo:a')).toBe('cookidoo');
     expect(jobFor('cookidoo-fresh:a')).toBe('cookidoo');
+    expect(jobFor('cookidoo-send:a')).toBe('cookidoo');
   });
 
   test('one job at a time, the oldest kind first, with all its requests', () => {

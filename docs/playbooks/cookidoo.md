@@ -63,6 +63,19 @@ playbook) starts Claude for it within seconds. Its Claude passes JSON with `--fi
    the week changed while you worked, `finish` queues it to run again by itself.
 8. Send a push notification with the summary line.
 
+## Send one recipe (started by the watcher)
+Tapping **Send to Cookidoo** on a recipe card asks for that recipe alone, at the portions the card showed. The tap is
+the household's OK. It makes (or updates) the Created Recipe only: **never touch My Week** for a send.
+1. `npm run -s cookidoo -- send-pending --household <id>`: a JSON list. `[]` means nothing to do.
+2. Take the oldest: `npm run -s cookidoo -- send-claim --send <id>`. If it's already taken, stop.
+3. `npm run -s cookidoo -- send-plan --send <id>` prints `recipeId`, `title`, `portions`, and either `refused`
+   (finish as failed with that reason) or `why`, `url` and `text`, exactly like a `send` item in a week's sync:
+   - `why: "new"`: create it as in step 4 of the scheduled sync, then `record-recipe` with its URL and `portions`.
+   - `why: "changed"`: open its `url` and edit that recipe, then `record-recipe`.
+   - `why: null`: it's already there at this size and unchanged. Nothing to do in Chrome.
+4. Always finish: `{"run": "<send id>", "status": "done", "summary": "Sent Chicken casserole (6 portions) to Cookidoo"}`
+   piped into `npm run -s cookidoo -- send-finish` (or `"failed"` with the reason).
+
 ## Import the household's own Cookidoo recipes (in chat, when asked)
 1. Open each chosen recipe from **My Recipes → Created recipes** and read its page text: title, portions,
    ingredients, preparation, device.

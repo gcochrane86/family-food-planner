@@ -315,6 +315,37 @@ test('a recipe with Created Recipes in two sizes gets a button for each', async 
   expect(screen.getByRole('link', { name: 'Open in Cookidoo (6 portions)' })).toHaveAttribute('href', 'https://cookidoo.co.uk/created-recipes/en-GB/B');
 });
 
+test('Send to Cookidoo asks the Mac to make it at the portions shown, and says it is on its way', async () => {
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'none', cookidoo_copies: {} });
+  h.repo.getCookidooSend.mockResolvedValueOnce(null).mockResolvedValue({ id: 's1', household_id: 'h1', recipe_id: HONEY.id, portions: 6, status: 'requested', requested_at: 'x', finished_at: null, summary: null });
+  open('r-honey');
+  await userEvent.click(await screen.findByRole('tab', { name: '6 portions' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Send to Cookidoo (6 portions)' }));
+  expect(h.repo.requestCookidooSend).toHaveBeenCalledWith('h1', HONEY.id, 6);
+  expect(await screen.findByText(/Sending to Cookidoo/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Send to Cookidoo/ })).not.toBeInTheDocument();
+});
+
+test("a send that couldn't finish says why, and can be tried again", async () => {
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'none', cookidoo_copies: {} });
+  h.repo.getCookidooSend.mockResolvedValue({ id: 's1', household_id: 'h1', recipe_id: HONEY.id, portions: 3, status: 'failed', requested_at: 'x', finished_at: 'y', summary: 'Cookidoo is signed out.' });
+  open('r-honey');
+  expect(await screen.findByText(/Cookidoo is signed out\./)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Send to Cookidoo (3 portions)' })).toBeInTheDocument();
+});
+
+test('no Send to Cookidoo for a size already there, unchanged; Update when the recipe changed since', async () => {
+  const copies = { '3': { url: 'https://cookidoo.co.uk/created-recipes/en-GB/A', hash: 'x' } };
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'sent', cookidoo_copies: copies });
+  const { unmount } = open('r-honey');
+  await screen.findByRole('link', { name: 'Open in Cookidoo' });
+  expect(screen.queryByRole('button', { name: /Cookidoo/ })).not.toBeInTheDocument();
+  unmount();
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'outdated', cookidoo_copies: copies });
+  open('r-honey');
+  expect(await screen.findByRole('button', { name: 'Update in Cookidoo (3 portions)' })).toBeInTheDocument();
+});
+
 test('a recipe not in Cookidoo has no Cookidoo button', async () => {
   h.repo.getRecipe.mockResolvedValue({ ...HONEY });
   open('r-honey');

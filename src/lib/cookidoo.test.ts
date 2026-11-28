@@ -1,5 +1,5 @@
 import { HONEY, NEXT_WEEK } from '../test/fixtures';
-import { cookidooLinks, copyTitle, copyToUse, cookidooRecipe, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, settingsHtml, textHash } from './cookidoo';
+import { cookidooLinks, copyText, copyTitle, copyToUse, cookidooRecipe, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, sendButton, sendPlan, settingsHtml, textHash } from './cookidoo';
 import { formatQty } from './recipes';
 
 test('only the TM7 steps are sent, with just the ingredients they use, scaled', () => {
@@ -168,4 +168,34 @@ test('cookidooLinks: one link per Created Recipe size, smallest first; the old s
 
 test('cookidooLinks: only Cookidoo web addresses', () => {
   expect(cookidooLinks({ cookidoo_own_url: 'javascript:alert(1)', cookidoo_copies: { '4': { url: 'http://evil.example/x', hash: 'a' } }, cookidoo_url: null })).toEqual([]);
+});
+
+describe('send one recipe to Cookidoo', () => {
+  const none = { cookidoo_own_url: null, cookidoo_copies: {}, cookidoo_portions: null, cookidoo_status: 'none' as const };
+  test('a recipe with TM7 steps can be sent at the portions shown, rounded up to whole servings', () => {
+    expect(sendButton({ ...HONEY, ...none }, 3.5)).toEqual({ label: 'Send to Cookidoo', portions: 4 });
+  });
+  test('no button for a recipe with no TM7 steps, or one imported from Cookidoo', () => {
+    expect(sendButton({ ...HONEY, ...none, steps: HONEY.steps.map((s) => ({ ...s, machine: 'hob' as const })) }, 4)).toBeNull();
+    expect(sendButton({ ...HONEY, ...none, cookidoo_own_url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r1' }, 4)).toBeNull();
+  });
+  test('already in Cookidoo at these portions: no button (its link is there); edited since: Update', () => {
+    const sent = { ...HONEY, ...none, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: 'x' } }, cookidoo_status: 'sent' as const };
+    expect(sendButton(sent, 4)).toBeNull();
+    expect(sendButton(sent, 6)).toEqual({ label: 'Send to Cookidoo', portions: 6 });
+    expect(sendButton({ ...sent, cookidoo_status: 'outdated' }, 4)).toEqual({ label: 'Update in Cookidoo', portions: 4 });
+  });
+  test("what Claude makes: a new copy, an edit of that size's copy, or nothing when it's already there unchanged", () => {
+    const r = { ...HONEY, ...none };
+    const fresh = sendPlan(r, 4);
+    expect(fresh).toMatchObject({ why: 'new', url: null, portions: 4, text: { title: HONEY.title, portions: 4 } });
+    const made = { ...r, cookidoo_portions: 4, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: textHash(copyText({ ...r, cookidoo_portions: 4 }, 4)) } } };
+    expect(sendPlan(made, 4)).toMatchObject({ why: null, url: 'https://cookidoo.co.uk/created-recipes/en-GB/a' });
+    expect(sendPlan({ ...made, title: 'Renamed' }, 4)).toMatchObject({ why: 'changed', url: 'https://cookidoo.co.uk/created-recipes/en-GB/a' });
+    expect(sendPlan(made, 6)).toMatchObject({ why: 'new', text: { title: `${HONEY.title} (6 portions)` } });
+  });
+  test('a recipe Cookidoo shouldn\'t have is refused with a reason', () => {
+    expect(sendPlan({ ...HONEY, ...none, steps: [] }, 4)).toEqual({ refused: 'This recipe has no Thermomix steps, so there is nothing for Cookidoo.' });
+    expect(sendPlan({ ...HONEY, ...none, cookidoo_own_url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r1' }, 4)).toEqual({ refused: 'This recipe came from your Cookidoo, so it is there already.' });
+  });
 });

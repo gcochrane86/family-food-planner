@@ -163,6 +163,34 @@ export function copyTitle(title: string, portions: number, firstPortions: number
   return firstPortions === null || firstPortions === portions ? title : `${title} (${portions} portions)`;
 }
 
+/** The text for a recipe's copy at these portions. The first copy keeps the recipe's title; others say their size. */
+export function copyText(r: RecipeDetail & { cookidoo_portions?: number | null }, portions: number): CookidooText {
+  const first = r.cookidoo_portions == null ? null : Math.ceil(Number(r.cookidoo_portions));
+  return { ...cookidooRecipe(r, portions), title: copyTitle(r.title, portions, first) };
+}
+
+type Sendable = RecipeDetail & { cookidoo_own_url?: string | null; cookidoo_copies?: CookidooCopies | null; cookidoo_portions?: number | null; cookidoo_status?: string };
+
+/** The recipe card's "Send to Cookidoo" button at the portions shown (whole servings), or null when there's nothing to
+ *  send: no Thermomix steps, imported from Cookidoo, or already there at this size and unchanged (its link shows). */
+export function sendButton(r: Sendable, shown: number): { label: string; portions: number } | null {
+  if (!hasTm7Steps(r) || r.cookidoo_own_url) return null;
+  const portions = Math.min(40, Math.max(1, Math.ceil(shown)));
+  if (!r.cookidoo_copies?.[String(portions)]) return { label: 'Send to Cookidoo', portions };
+  return r.cookidoo_status === 'outdated' ? { label: 'Update in Cookidoo', portions } : null;
+}
+
+/** What Claude does for one recipe sent on its own: create it, edit that size's copy, or nothing (`why` null: it's
+ *  there already, unchanged, at `url`). */
+export function sendPlan(r: Sendable, portions: number):
+  { why: 'new' | 'changed' | null; url: string | null; portions: number; text: CookidooText } | { refused: string } {
+  if (r.cookidoo_own_url) return { refused: 'This recipe came from your Cookidoo, so it is there already.' };
+  if (!hasTm7Steps(r)) return { refused: 'This recipe has no Thermomix steps, so there is nothing for Cookidoo.' };
+  const text = copyText(r, portions);
+  const use = copyToUse({ cookidoo_own_url: null, cookidoo_copies: r.cookidoo_copies ?? null }, portions, textHash(text));
+  return { ...use, portions, text };
+}
+
 /** How a sync ends: if something changed while it ran, it asks again rather than calling the week done. */
 export function finishStatus(run: { requested_at: string; started_at: string | null }, wanted: 'done' | 'failed'): 'done' | 'failed' | 'requested' {
   return run.started_at && Date.parse(run.requested_at) > Date.parse(run.started_at) ? 'requested' : wanted;

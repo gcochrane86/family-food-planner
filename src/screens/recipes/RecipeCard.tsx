@@ -23,7 +23,8 @@ import { parseBatch } from '../../lib/batch';
 import ReworkRecipe from './ReworkRecipe';
 import AddToAdhoc from '../adhoc/AddToAdhoc';
 import UseForLunch from './UseForLunch';
-import { cookidooLinks } from '../../lib/cookidoo';
+import { cookidooLinks, hasTm7Steps } from '../../lib/cookidoo';
+import { SendToCookidoo } from './SendToCookidoo';
 import { iconKey } from '../../../supabase/functions/_shared/prepCut.ts';
 import StoredPhoto from '../../components/StoredPhoto';
 
@@ -371,8 +372,8 @@ export default function RecipeCard() {
             Original recipe ({originalHost})
           </a>
         )}
-        {cookidoo.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+        {(cookidoo.length > 0 || hasTm7Steps(recipe)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 print:hidden">
             {cookidoo.map((l) => (
               <a key={l.url} href={l.url} target="_blank" rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink">
@@ -380,6 +381,7 @@ export default function RecipeCard() {
               </a>
             ))}
             {recipe.cookidoo_status === 'outdated' && !recipe.cookidoo_own_url && <span className="text-xs font-semibold text-muted">Update pending</span>}
+            <SendToCookidoo householdId={householdId!} recipe={recipe} shown={target} onDone={reload} />
           </div>
         )}
         {recipe.rating === 'down' && (

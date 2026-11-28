@@ -1,6 +1,6 @@
 // Watches for taps in the app and starts Claude on this Mac straight away, instead of waiting for a scheduled task:
 //   - Sainsbury's: "Ready for Sainsbury's" / "Fill again" / "Start again", and Settings → Start fresh (the trolley)
-//   - Cookidoo: approving a week (or "Sync Cookidoo again"), and Start fresh (My Week)
+//   - Cookidoo: approving a week (or "Sync Cookidoo again"), Start fresh (My Week), and Send to Cookidoo on a recipe
 // Checking costs nothing (a few small database reads every 10 seconds); Claude only runs when there's a request, one
 // job at a time, since both drive the same Chrome. Claude follows the same instructions as the scheduled tasks, read
 // from their task files. Runs in the background under launchd (docs/playbooks/sainsburys-basket.md, "The watcher").
@@ -37,18 +37,21 @@ const idsOf = (prefix: string, r: Rows) => {
   return (r.data ?? []).map((x) => `${prefix}:${x.id}`);
 };
 
-/** Requests waiting for Claude, oldest kind first: "run:", "fresh:", "cookidoo:" and "cookidoo-fresh:" ids. */
+/** Requests waiting for Claude, oldest kind first: "run:", "fresh:", "cookidoo:", "cookidoo-send:" and "cookidoo-fresh:" ids. */
 async function waiting(): Promise<string[]> {
   const weeks = await db.from('plan_weeks').select('id').eq('household_id', household);
   if (weeks.error) throw new Error(weeks.error.message);
   const ids = (weeks.data ?? []).map((w) => w.id as string);
-  const [runs, fresh, syncs, myWeek] = await Promise.all([
+  const [runs, fresh, syncs, myWeek, sends] = await Promise.all([
     ids.length ? db.from('basket_runs').select('id').in('plan_week_id', ids).eq('status', 'requested').order('requested_at') : Promise.resolve(none),
     db.from('fresh_starts').select('id').eq('household_id', household).eq('trolley_status', 'requested'),
     ids.length ? db.from('cookidoo_runs').select('id').in('plan_week_id', ids).eq('status', 'requested').order('requested_at') : Promise.resolve(none),
     db.from('fresh_starts').select('id').eq('household_id', household).eq('cookidoo_status', 'requested'),
+    // Before migration 0033 there's no such table: no sends, rather than no checks at all.
+    db.from('cookidoo_sends').select('id').eq('household_id', household).eq('status', 'requested').order('requested_at')
+      .then((r) => (r.error ? none : r)),
   ]);
-  return [...idsOf('cookidoo-fresh', myWeek as Rows), ...idsOf('cookidoo', syncs as Rows), ...idsOf('fresh', fresh as Rows), ...idsOf('run', runs as Rows)];
+  return [...idsOf('cookidoo-fresh', myWeek as Rows), ...idsOf('cookidoo', syncs as Rows), ...idsOf('cookidoo-send', sends as Rows), ...idsOf('fresh', fresh as Rows), ...idsOf('run', runs as Rows)];
 }
 
 /** Starts Claude with a task's instructions, only the tools that task needs, and Chrome. */
@@ -82,6 +85,8 @@ async function failUnclaimed(ids: string[]) {
       .in('id', of('run')).eq('status', 'requested').select('id') : none,
     of('cookidoo').length ? await db.from('cookidoo_runs').update({ status: 'failed', finished_at: now, summary: `${why} tap Sync Cookidoo again.` })
       .in('id', of('cookidoo')).eq('status', 'requested').select('id') : none,
+    of('cookidoo-send').length ? await db.from('cookidoo_sends').update({ status: 'failed', finished_at: now, summary: `${why} tap Send to Cookidoo again.` })
+      .in('id', of('cookidoo-send')).eq('status', 'requested').select('id') : none,
   ].reduce((n, r) => n + (r.data?.length ?? 0), 0);
   if (marked) log(`Marked ${marked} unclaimed request(s) failed`);
 }

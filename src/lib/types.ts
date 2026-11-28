@@ -377,6 +377,18 @@ export interface CookidooRun {
   summary: string | null;
 }
 
+/** One recipe sent to Cookidoo from its card (migration 0033), made by Claude on the owner's Mac. */
+export interface CookidooSend {
+  id: string;
+  household_id: string;
+  recipe_id: string;
+  portions: number;
+  status: 'requested' | 'filling' | 'done' | 'failed';
+  requested_at: string;
+  finished_at: string | null;
+  summary: string | null;
+}
+
 /** A recipe link pasted on the Recipes tab, waiting for (or converted by) Claude on the owner's Mac. */
 export interface RecipeImport {
   id: string;

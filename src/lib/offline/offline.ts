@@ -9,7 +9,7 @@ import type { Kv } from './kv';
 const READS = new Set([
   'getHousehold', 'listMembers', 'getWeekPattern', 'getSettings', 'listRules', 'listEquipment', 'listPrepPhotos', 'listStaples',
   'listRecipes', 'listIngredientNames', 'getRecipe', 'getWeek', 'listBasics', 'listAdhoc', 'listQuick', 'listOrders', 'getRuns',
-  'listProducts', 'getTicks', 'getWeekPlanRequest', 'recentDinnerIds', 'getCookidooRun', 'getFreshStart', 'listPrepared',
+  'listProducts', 'getTicks', 'getWeekPlanRequest', 'recentDinnerIds', 'getCookidooRun', 'getCookidooSend', 'getFreshStart', 'listPrepared',
   'listPantry', 'getRework', 'listImports', 'photoPaths',
 ]);
 

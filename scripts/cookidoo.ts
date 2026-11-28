@@ -7,7 +7,12 @@
 //   npx tsx scripts/cookidoo.ts record-day --run <id> < d.json            {"date","recipeId"|null,"portions"?}
 //   npx tsx scripts/cookidoo.ts finish < f.json                           {"run","status":"done"|"failed","summary"}
 //   npx tsx scripts/cookidoo.ts record-own --household <id> < o.json      {"slug","url"} an imported recipe's original
-import { copyTitle, copyToUse, cookidooRecipe, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, textHash, type CookidooCopies } from '../src/lib/cookidoo';
+// One recipe sent on its own from its card ("Send to Cookidoo"; no My Week):
+//   npx tsx scripts/cookidoo.ts send-pending --household <id>     waiting sends
+//   npx tsx scripts/cookidoo.ts send-claim --send <id>            marks a send 'filling'
+//   npx tsx scripts/cookidoo.ts send-plan --send <id>             what to create or edit (then record-recipe as usual)
+//   npx tsx scripts/cookidoo.ts send-finish < f.json              {"run":"<send id>","status":"done"|"failed","summary"}
+import { copyText, copyToUse, sendPlan, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, textHash, type CookidooCopies } from '../src/lib/cookidoo';
 import type { MealSlot, RecipeDetail } from '../src/lib/types';
 import { arg, command, db, fail, must, read, stdin } from './cliShared';
 import { parseCookidooFinish, parseRecordDay, parseRecordOwn, parseRecordRecipe } from './cookidooInput';
@@ -127,12 +132,6 @@ async function recordRecipe() {
   console.log(`Recorded ${r.recipeId} at ${portions} portions → ${r.url} (use this link for My Week)`);
 }
 
-/** The text for a recipe's copy at these portions. The first copy keeps the recipe's title; others say their size. */
-function copyText(r: CookidooRecipe, portions: number) {
-  const first = r.cookidoo_portions === null ? null : Math.ceil(Number(r.cookidoo_portions));
-  return { ...cookidooRecipe(r, portions), title: copyTitle(r.title, portions, first) };
-}
-
 async function recordDay() {
   const { week } = await loadRun(arg('run') ?? fail('--run is required'));
   const d = read(parseRecordDay, await stdin());
@@ -181,5 +180,58 @@ async function freshDone() {
   console.log(`My Week for start-fresh ${id}: ${status}.`);
 }
 
-const commands: Record<string, () => Promise<void>> = { pending, claim, plan, 'record-recipe': recordRecipe, 'record-day': recordDay, finish, 'record-own': recordOwn, 'fresh-pending': freshPending, 'fresh-done': freshDone };
-await (commands[command] ?? (() => fail('Use: pending | claim | plan | record-recipe | record-day | finish | record-own | fresh-pending | fresh-done')))();
+
+type Send = { id: string; household_id: string; recipe_id: string; portions: number; status: string; started_at: string | null };
+const SEND_COLS = 'id, household_id, recipe_id, portions, status, started_at';
+
+async function sendPending() {
+  const householdId = arg('household') ?? fail('--household is required');
+  const rows = must<Send[]>(await db.from('cookidoo_sends').select(SEND_COLS).eq('household_id', householdId)
+    .in('status', ['requested', 'filling']).order('requested_at'), 'Reading sends');
+  const waiting = [];
+  for (const r of rows) {
+    if (r.status === 'filling') {
+      if (r.started_at && Date.now() - Date.parse(r.started_at) > STALE_MS) {
+        must(await db.from('cookidoo_sends').update({ status: 'failed', summary: 'Stopped part-way (the Mac may have slept). Tap Send to Cookidoo again.', finished_at: new Date().toISOString() })
+          .eq('id', r.id).eq('status', 'filling'), 'Closing a stalled send');
+      }
+      continue;
+    }
+    waiting.push({ id: r.id, recipeId: r.recipe_id, portions: r.portions });
+  }
+  console.log(JSON.stringify(waiting));
+}
+
+async function sendClaim() {
+  const id = arg('send') ?? fail('--send is required');
+  const rows = must<{ id: string }[]>(await db.from('cookidoo_sends').update({ status: 'filling', started_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'requested').select('id'), 'Claiming the send');
+  if (!rows.length) fail('That send is already under way or finished.');
+  console.log(`Send ${id} claimed.`);
+}
+
+async function sendPlanCmd() {
+  const id = arg('send') ?? fail('--send is required');
+  const send = must<Send | null>(await db.from('cookidoo_sends').select(SEND_COLS).eq('id', id).maybeSingle(), 'Reading the send') ?? fail('No such send.');
+  const r = (await loadRecipes([send.recipe_id])).get(send.recipe_id);
+  if (!r || r.household_id !== send.household_id) fail('That recipe is not in this household.');
+  if (!('cookidoo_copies' in r!)) fail('Run supabase/migrations/0029_cookidoo_copies.sql in the Supabase SQL Editor first.');
+  const p = sendPlan(r!, send.portions);
+  if (!('refused' in p) && !p.why && r!.cookidoo_status === 'outdated') {
+    must(await db.from('recipes').update({ cookidoo_status: 'sent' }).eq('id', r!.id), 'Marking an unchanged recipe up to date');
+  }
+  console.log(JSON.stringify({ send: { id: send.id, household: send.household_id, status: send.status }, recipeId: r!.id, title: r!.title, ...p }, null, 2));
+}
+
+async function sendFinish() {
+  const f = read(parseCookidooFinish, await stdin());
+  const rows = must<{ id: string }[]>(await db.from('cookidoo_sends')
+    .update({ status: f.status, summary: f.summary?.slice(0, 500) ?? null, finished_at: new Date().toISOString() })
+    .eq('id', f.run).eq('status', 'filling').select('id'), 'Closing the send');
+  if (!rows.length) fail('That send is not under way: nothing to finish.');
+  console.log(`Send ${f.run} marked ${f.status}.`);
+}
+
+const commands: Record<string, () => Promise<void>> = { pending, claim, plan, 'record-recipe': recordRecipe, 'record-day': recordDay, finish, 'record-own': recordOwn, 'fresh-pending': freshPending, 'fresh-done': freshDone,
+  'send-pending': sendPending, 'send-claim': sendClaim, 'send-plan': sendPlanCmd, 'send-finish': sendFinish };
+await (commands[command] ?? (() => fail('Use: pending | claim | plan | record-recipe | record-day | finish | record-own | fresh-pending | fresh-done | send-pending | send-claim | send-plan | send-finish')))();

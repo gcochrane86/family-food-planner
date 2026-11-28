@@ -1,5 +1,5 @@
 import type { PlanChoices } from '../../supabase/functions/_shared/planChoices.ts';
-import type { AdhocItem, AdhocMeal, Equipment, PrepPhoto, FreshStart, PantryEntry, PreparedItem, Settings, BasketRun, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, Staple, WeeklyBasic, CookidooRun, RecipeImport, RecipeRework, RecipeEdit, RecipeIngredient, RecipeStep, WeekPlanRequest, SainsburyOrder, WeekSnack } from '../lib/types';
+import type { AdhocItem, AdhocMeal, Equipment, PrepPhoto, FreshStart, PantryEntry, PreparedItem, Settings, BasketRun, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, Staple, WeeklyBasic, CookidooRun, CookidooSend, RecipeImport, RecipeRework, RecipeEdit, RecipeIngredient, RecipeStep, WeekPlanRequest, SainsburyOrder, WeekSnack } from '../lib/types';
 import { DONER, HONEY, NEXT_WEEK, TACOS } from './fixtures';
 
 export const YOU: Member = { id: 'm-you', household_id: 'h1', name: 'You', kind: 'adult', birthdate: null, portion_weight: 1.25 };
@@ -108,6 +108,8 @@ export function fakeRepo() {
     generateHero: vi.fn(async (recipeId: string) => `h1/hero/${recipeId}-1.jpg`),
     requestCookidooSync: vi.fn(async (_weekId: string) => {}),
     getCookidooRun: vi.fn(async (_weekId: string): Promise<CookidooRun | null> => null),
+    requestCookidooSend: vi.fn(async (_hid: string, _recipeId: string, _portions: number) => {}),
+    getCookidooSend: vi.fn(async (_recipeId: string): Promise<CookidooSend | null> => null),
     rateRecipe: vi.fn(async (_recipeId: string, _rating: 'up' | 'down' | null) => {}),
     generateStepPhoto: vi.fn(async (recipeId: string, stepId: string, _replace?: boolean, _asked?: boolean, _opts?: { hint?: string; replaceOwn?: boolean }) => `h1/steps/${recipeId}-${stepId}-gen.jpg`),
     uploadStepPhoto: vi.fn(async (_hid: string, stepId: string) => `h1/steps/${stepId}.jpg`),

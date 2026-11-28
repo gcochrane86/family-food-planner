@@ -8,7 +8,7 @@ import { slugify } from './mealPhotos';
 import { quickNutrition } from '../../supabase/functions/_shared/quickNutrition.ts';
 import type { AdhocItem, AdhocMeal, PrepPhoto,
   BasketRun, SainsburyOrder, Equipment, FreshStart, PantryEntry, PreparedItem, RecipeImport, Household, HouseRule, MealSlot, Member, PlanWeek, Product, QuickItem, Recipe, RecipeDetail, RecipeIngredient, RecipeStep,
-  Settings, Staple, StapleStatus, WeekPattern, WeeklyBasic, CookidooRun, RecipeEdit, RecipeRework, WeekPlanRequest, PrepAhead, SlotVersion, Partners, WeekSnack } from './types';
+  Settings, Staple, StapleStatus, WeekPattern, WeeklyBasic, CookidooRun, RecipeEdit, RecipeRework, WeekPlanRequest, PrepAhead, SlotVersion, Partners, WeekSnack, CookidooSend } from './types';
 import { CANCELLED } from './types';
 import type { PlanChoices } from '../../supabase/functions/_shared/planChoices.ts';
 import { COPY_UP_TO, SMALL_EDGE, smallPath } from './photos';
@@ -473,6 +473,19 @@ const rawRepo = {
   /** This week's Cookidoo sync, or null before the week is approved. */
   async getCookidooRun(weekId: string): Promise<CookidooRun | null> {
     return must<CookidooRun | null>(await db().from('cookidoo_runs').select('*').eq('plan_week_id', weekId).maybeSingle());
+  },
+
+  /** Asks Claude (on the owner's Mac) to make this recipe in Cookidoo at these portions. One waits at a time per recipe:
+   *  asking again while one waits changes nothing. */
+  async requestCookidooSend(householdId: string, recipeId: string, portions: number): Promise<void> {
+    const { error } = await db().from('cookidoo_sends').insert({ household_id: householdId, recipe_id: recipeId, portions });
+    if (error && error.code !== '23505') throw error;
+  },
+
+  /** The latest Send to Cookidoo for this recipe, or null if it's never been sent on its own. */
+  async getCookidooSend(recipeId: string): Promise<CookidooSend | null> {
+    return must<CookidooSend | null>(await db().from('cookidoo_sends').select('*').eq('recipe_id', recipeId)
+      .order('requested_at', { ascending: false }).limit(1).maybeSingle());
   },
 
   /** The recipe behind a breakfast or lunch you added (found by its name's slug, or created as a small component). */
