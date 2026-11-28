@@ -6,6 +6,8 @@ import type { SlotKind } from './types';
 export interface CookingContext {
   title: string; stepNo: number; stepTotal: number; stepTitle: string; stepBody: string; portions: number;
   at: { day: string; slot: SlotKind } | null;
+  /** Opened from the ad-hoc plan (meals with no day). */
+  adhoc?: boolean;
 }
 
 const MAX_STEP = 600;
@@ -14,8 +16,10 @@ const MAX_STEP = 600;
 export function cookingQuestion(c: CookingContext): string {
   const body = c.stepBody.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
   const step = body.length > MAX_STEP ? `${body.slice(0, MAX_STEP - 1)}…` : body;
-  const day = c.at ? ` for ${c.at.day} (${c.at.slot})` : '';
-  const save = c.at
+  const day = c.adhoc ? ' from my ad-hoc plan' : c.at ? ` for ${c.at.day} (${c.at.slot})` : '';
+  const save = c.adhoc
+    ? `If we change anything, save it with set_tonights_version with adhoc: "${c.title}" so my cook mode updates; the saved recipe stays as it is.`
+    : c.at
     ? `If we change anything, save it with set_tonights_version for ${c.at.day} (${c.at.slot}) so my cook mode updates; the saved recipe stays as it is.`
     : 'If we change anything, ask me which day it\'s for, then save it with set_tonights_version; the saved recipe stays as it is.';
   return [

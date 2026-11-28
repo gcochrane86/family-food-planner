@@ -291,6 +291,17 @@ describe('Ask Claude', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Updated from Claude');
   });
 
+  test("from the ad-hoc plan, Claude is told to save changes on that ad-hoc meal, and the meal's version shows", async () => {
+    const win = vi.spyOn(window, 'open').mockReturnValue(null);
+    h.repo.listAdhoc.mockResolvedValue({ meals: [{ id: 'm1', household_id: 'h1', recipe_id: 'r-honey', meal: 'dinner', portions: 4, created_at: 'x', version: HONEY_VERSION }], items: [], ticks: new Map() });
+    h.repo.getRecipe.mockResolvedValue(HONEY);
+    open('?adhoc=m1');
+    expect(await screen.findByText(/Tonight's version: Turkey instead of chicken/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    const q = new URL(win.mock.calls[0][0] as string).searchParams.get('q')!;
+    expect(q).toContain(`set_tonights_version with adhoc: "${HONEY.title}"`);
+  });
+
   test('from the library (no day), it does not watch for changes', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     open();

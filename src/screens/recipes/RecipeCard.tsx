@@ -7,7 +7,7 @@ import ErrorBanner from '../../components/ErrorBanner';
 import { householdPortions } from '../../lib/household';
 import { formatQty, groupIngredients, machineLabel, scaleFactor, toddlerSaltNote, withFahrenheit } from '../../lib/recipes';
 import { repo } from '../../lib/repo';
-import { dayParams, dayQuery, loadDayRecipe } from '../../lib/dayRecipe';
+import { adhocParam, dayParams, dayQuery, loadDayRecipe } from '../../lib/dayRecipe';
 import { makeStepPhotos } from '../../lib/stepPhotos';
 import type { Machine, RecipeBatch, RecipeDetail, RecipeStep } from '../../lib/types';
 import { parseNutrition, type Nutrition } from '../../../supabase/functions/_shared/balance.ts';
@@ -116,13 +116,15 @@ export default function RecipeCard() {
   // Opened from a day (…?day=&slot=), it's that day's tonight's version if there is one.
   const [params] = useSearchParams();
   const at = dayParams(params);
+  // Opened from the ad-hoc plan: that meal's tonight's version, if Claude saved one.
+  const adhoc = at ? null : adhocParam(params);
   const { data, setData, error, loading, reload } = useAsync(async () => {
-    const [recipe, members, pictures] = await Promise.all([loadDayRecipe(id, householdId, at), repo.listMembers(householdId!),
+    const [recipe, members, pictures] = await Promise.all([loadDayRecipe(id, householdId, at, adhoc), repo.listMembers(householdId!),
       repo.listPrepPhotos(householdId!).catch(() => [])]);
     // A snack recipe is cooked for its make (everyone's snacks added up), not for the household at one sitting.
     const make = recipe?.kind === 'snack' && !recipe.quick ? await plannedMake(householdId!, recipe.id) : null;
     return { recipe, members, make, icons: new Set(pictures.map((p) => p.key)) };
-  }, [id, householdId, at?.day, at?.slot]);
+  }, [id, householdId, at?.day, at?.slot, adhoc]);
   const [portions, setPortions] = useState<number | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -319,7 +321,7 @@ export default function RecipeCard() {
             { label: 'Print', onSelect: () => window.print() },
           ]} />
           {finish.length > 0 && (
-            <Link to={`/recipes/${recipe.id}/cook?portions=${target}${at ? `&${dayQuery(at)}` : ''}`} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink no-underline">Cook mode</Link>
+            <Link to={`/recipes/${recipe.id}/cook?portions=${target}${at || adhoc ? `&${dayQuery(at, adhoc)}` : ''}`} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink no-underline">Cook mode</Link>
           )}
         </div>
       </div>

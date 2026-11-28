@@ -50,6 +50,24 @@ export function makeChanger(db: Db, householdId: string, now = new Date()) {
     const slots = must<Slot[]>(await db.from('meal_slots').select('*').eq('plan_week_id', week.id), 'Reading the days') ?? [];
     return { week, slots, weekStart: w.weekStart };
   }
+  /** The ad-hoc plan's meals (no days), with their recipe titles. */
+  type AdhocRow = { id: string; recipe_id: string; meal: string; portions: number; version: unknown; title: string };
+  async function adhocMeals(): Promise<AdhocRow[]> {
+    const rows = must<(Omit<AdhocRow, 'title'> & { recipes: unknown })[]>(await db.from('adhoc_meals').select('id, recipe_id, meal, portions, version, recipes(title)')
+      .eq('household_id', householdId).order('created_at'), 'Reading the ad-hoc plan') ?? [];
+    return rows.map(({ recipes, ...r }) => ({ ...r, portions: Number(r.portions),
+      title: (Array.isArray(recipes) ? recipes[0]?.title : (recipes as { title?: string } | null)?.title) ?? 'a recipe' }));
+  }
+  /** The ad-hoc meal Claude named by its recipe title: an exact match, else the only one containing the words. */
+  function pickAdhoc(meals: AdhocRow[], wanted: string): AdhocRow | { error: string } {
+    const w = wanted.toLowerCase();
+    const hit = meals.find((m) => m.title.toLowerCase() === w) ?? (meals.filter((m) => m.title.toLowerCase().includes(w)).length === 1
+      ? meals.find((m) => m.title.toLowerCase().includes(w)) : undefined);
+    if (hit) return hit;
+    return { error: meals.length
+      ? `No meal called "${wanted}" in the ad-hoc plan. It has: ${meals.map((m) => `${m.title} (${m.meal})`).join(', ')}.`
+      : 'The ad-hoc plan is empty.' };
+  }
   const basketFilled = async (weekId: string) =>
     (must<{ status: string }[]>(await db.from('basket_runs').select('delivery, status').eq('plan_week_id', weekId), 'Reading baskets') ?? [])
       .some((b) => b.status === 'done');
@@ -97,7 +115,31 @@ export function makeChanger(db: Db, householdId: string, now = new Date()) {
     },
 
     /** Saves tonight's version of a day's recipe, checked against the saved recipe. */
-    async setVersion(a: { date?: unknown; slot?: unknown } & Partial<VersionInput>): Promise<string> {
+    async setVersion(a: { date?: unknown; slot?: unknown; adhoc?: unknown } & Partial<VersionInput>): Promise<string> {
+      const input = () => ({
+        note: str(a?.note), ingredients: Array.isArray(a?.ingredients) ? a.ingredients : [], steps: Array.isArray(a?.steps) ? a.steps : [],
+        removed_ingredients: Array.isArray(a?.removed_ingredients) ? a.removed_ingredients.map(str) : [],
+        removed_steps: Array.isArray(a?.removed_steps) ? a.removed_steps.map(str) : [],
+      });
+      // A meal in the ad-hoc plan has no day: it's named by its recipe instead.
+      if (str(a?.adhoc)) {
+        const meal = pickAdhoc(await adhocMeals(), str(a.adhoc));
+        if ('error' in meal) return meal.error;
+        const saved = await reader.recipe(meal.recipe_id);
+        if (!saved) return "That meal's recipe isn't in your list any more.";
+        const built = buildVersion({ id: saved.recipe.id, ingredients: saved.ingredients, steps: saved.steps }, input());
+        if ('error' in built) return built.error;
+        must(await db.from('adhoc_meals').update({ version: built.version }).eq('household_id', householdId).eq('id', meal.id), "Saving tonight's version");
+        const v = built.version;
+        const lines = [`Saved tonight's version of ${saved.recipe.title} in the ad-hoc plan: ${v.note}.`];
+        const ing = v.ingredients.filter((i) => i.changed).map((i) => i.name);
+        const st = v.steps.filter((x) => x.changed).map((x) => x.title);
+        if (ing.length) lines.push(`Ingredients changed: ${ing.join(', ')}.`);
+        if (st.length) lines.push(`Steps changed: ${st.join(', ')}.`);
+        lines.push('Cook mode and the recipe card show it when opened from the ad-hoc plan, and the ad-hoc shop buys for it.');
+        return lines.join('\n');
+      }
+      if (!str(a?.date)) return 'Give the date of a planned meal, or adhoc with the recipe title of a meal in the ad-hoc plan.';
       const date = str(a?.date);
       const kind = str(a?.slot) || 'dinner';
       if (!SLOTS.includes(kind as typeof SLOTS[number])) return 'Slot must be breakfast, lunch or dinner.';
@@ -127,7 +169,14 @@ export function makeChanger(db: Db, householdId: string, now = new Date()) {
     },
 
     /** Puts a day back to the saved recipe. */
-    async clearVersion(a: { date?: unknown; slot?: unknown }): Promise<string> {
+    async clearVersion(a: { date?: unknown; slot?: unknown; adhoc?: unknown }): Promise<string> {
+      if (str(a?.adhoc)) {
+        const meal = pickAdhoc(await adhocMeals(), str(a.adhoc));
+        if ('error' in meal) return meal.error;
+        if (!parseVersion(meal.version)) return `${meal.title} in the ad-hoc plan has no tonight's version.`;
+        must(await db.from('adhoc_meals').update({ version: null }).eq('household_id', householdId).eq('id', meal.id), "Clearing tonight's version");
+        return `${meal.title} in the ad-hoc plan is back to the saved recipe.`;
+      }
       const date = str(a?.date);
       const kind = str(a?.slot) || 'dinner';
       if (!SLOTS.includes(kind as typeof SLOTS[number])) return 'Slot must be breakfast, lunch or dinner.';
@@ -137,6 +186,17 @@ export function makeChanger(db: Db, householdId: string, now = new Date()) {
       if (!parseVersion(slot?.version)) return "There's no tonight's version on that day.";
       must(await db.from('meal_slots').update({ version: null }).eq('plan_week_id', got.week.id).eq('date', date).eq('slot', kind), 'Clearing tonight\'s version');
       return `${day(date)} ${kind} is back to the saved recipe.`;
+    },
+
+    /** The ad-hoc plan, in words (a read). */
+    async adhocPlan(): Promise<string> {
+      const meals = await adhocMeals();
+      if (!meals.length) return 'The ad-hoc plan is empty.';
+      return ['The ad-hoc plan (meals with no day; change one with set_tonights_version and adhoc: its recipe title):',
+        ...meals.map((m) => {
+          const v = parseVersion(m.version);
+          return `- ${m.meal === 'lunch' ? 'Lunch' : 'Dinner'}: ${m.title}, ${m.portions} portions${v ? ` · tonight's version: ${v.note}` : ''}`;
+        })].join('\n');
     },
 
     /** Marks a staple as have, low or out. Other pantry items are changed in the app. */

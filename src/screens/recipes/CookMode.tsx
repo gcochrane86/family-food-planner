@@ -6,7 +6,7 @@ import ErrorBanner from '../../components/ErrorBanner';
 import { resizeImage } from '../../lib/image';
 import { machineLabel, stepIngredients, withFahrenheit } from '../../lib/recipes';
 import { repo } from '../../lib/repo';
-import { dayParams, dayQuery, loadDayRecipe } from '../../lib/dayRecipe';
+import { adhocParam, dayParams, dayQuery, loadDayRecipe } from '../../lib/dayRecipe';
 import { stepPhotos } from '../../lib/todayHour';
 import { photoCost } from './RecipeCard';
 import type { RecipeStep } from '../../lib/types';
@@ -31,7 +31,9 @@ export default function CookMode() {
   // Opened from a day (…&day=&slot=), it's that day's tonight's version if there is one.
   const [dayP] = useSearchParams();
   const at = dayParams(dayP);
-  const { data: recipe, setData, error, loading, reload } = useAsync(() => loadDayRecipe(id, householdId, at), [id, householdId, at?.day, at?.slot]);
+  // Or from the ad-hoc plan (…&adhoc=<meal>): that meal's tonight's version.
+  const adhoc = at ? null : adhocParam(dayP);
+  const { data: recipe, setData, error, loading, reload } = useAsync(() => loadDayRecipe(id, householdId, at, adhoc), [id, householdId, at?.day, at?.slot, adhoc]);
   const { data: kit } = useAsync(() => (householdId ? repo.listEquipment(householdId) : Promise.resolve([])), [householdId]);
   // The ingredient cartoons (made in Today's hour), by ingredient.
   const { data: prep, reload: reloadPrep } = useAsync(() => (householdId ? repo.listPrepPhotos(householdId) : Promise.resolve([])), [householdId]);
@@ -53,7 +55,7 @@ export default function CookMode() {
   const [updated, setUpdated] = useState(false);
   const current = useRef(recipe);
   current.current = recipe;
-  const atKey = at ? `${at.day}|${at.slot}` : '';
+  const atKey = at ? `${at.day}|${at.slot}` : adhoc ? `adhoc|${adhoc}` : '';
   useEffect(() => {
     if (!watchUntil || !atKey || !householdId) return;
     const [day, slot] = atKey.split('|') as [string, NonNullable<typeof at>['slot']];
@@ -65,7 +67,7 @@ export default function CookMode() {
       if (Date.now() > watchUntil) { setWatchUntil(0); return; }
       busy = true;
       try {
-        const fresh = await loadDayRecipe(id, householdId, { day, slot });
+        const fresh = day === 'adhoc' ? await loadDayRecipe(id, householdId, null, slot) : await loadDayRecipe(id, householdId, { day, slot });
         const was = current.current;
         if (live && fresh && was && versionKey(fresh) !== versionKey(was)) {
           setData(fresh);
@@ -85,7 +87,7 @@ export default function CookMode() {
     };
   }, [watchUntil, atKey, id, householdId, setData]);
 
-  const close = () => navigate(`/recipes/${id}${at ? `?${dayQuery(at)}` : ''}`);
+  const close = () => navigate(`/recipes/${id}${at || adhoc ? `?${dayQuery(at, adhoc)}` : ''}`);
   // The portions picked on the recipe page, so each step's amounts match the ingredients list.
   const [params] = useSearchParams();
   const portions = Number(params.get('portions'));
@@ -113,9 +115,9 @@ export default function CookMode() {
     if (!step || !recipe) return;
     openInClaude(askClaudeUrl({
       title: recipe.title, stepNo: index + 1, stepTotal: steps.length, stepTitle: step.title, stepBody: step.body,
-      portions: portions > 0 ? portions : recipe.base_portions, at,
+      portions: portions > 0 ? portions : recipe.base_portions, at, adhoc: !!adhoc,
     }));
-    if (at) setWatchUntil(Date.now() + 30 * 60 * 1000);
+    if (at || adhoc) setWatchUntil(Date.now() + 30 * 60 * 1000);
   }
 
   const goBack = () => { if (index > 0) { setIndex((i) => i - 1); setPhotoError(null); } };

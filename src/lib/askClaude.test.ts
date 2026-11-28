@@ -14,6 +14,13 @@ describe('cookingQuestion', () => {
     expect(q).not.toContain('**');
   });
 
+  test('opened from the ad-hoc plan: changes are saved on that ad-hoc meal, by its recipe title', () => {
+    const q = cookingQuestion({ ...base, at: null, adhoc: true });
+    expect(q).toContain('from my ad-hoc plan');
+    expect(q).toContain('set_tonights_version with adhoc: "Seafood Risotto"');
+    expect(q).not.toMatch(/ask me which day/);
+  });
+
   test('opened from the library: Claude asks which day before saving anything', () => {
     const q = cookingQuestion({ ...base, at: null });
     expect(q).toMatch(/ask me which day/);

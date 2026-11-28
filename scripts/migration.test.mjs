@@ -409,6 +409,15 @@ test('0029: what is already in Cookidoo becomes each recipe\'s first copy, and M
   expect(await one(OWNER, `select cookidoo_portions from meal_slots where plan_week_id = '${wid}'`)).toBe(4);
 });
 
+test("0032: an ad-hoc meal can carry tonight's version, and only its household sees it", async () => {
+  const { hid, rid } = await recipeFor(OWNER);
+  const mid = await one(OWNER, `insert into adhoc_meals (household_id, recipe_id, meal, portions) values ('${hid}', '${rid}', 'dinner', 4) returning id`);
+  expect(await one(OWNER, `select version from adhoc_meals where id = '${mid}'`)).toBeNull();
+  await as(OWNER, `update adhoc_meals set version = '{"based_on":"${rid}","note":"Yoghurt","ingredients":[],"steps":[]}' where id = '${mid}'`);
+  expect(await one(OWNER, `select version->>'note' from adhoc_meals where id = '${mid}'`)).toBe('Yoghurt');
+  expect(await as(STRANGER, `select version from adhoc_meals where id = '${mid}'`)).toHaveLength(0);
+});
+
 test("0030: a household's Sainsbury's orders are its own, one row per order number, with known statuses", async () => {
   const { hid, wid } = await weekFor(OWNER);
   await as(OWNER, `insert into sainsbury_orders (household_id, plan_week_id, order_number, status, items) values ('${hid}', '${wid}', '1358318680', 'confirmed', '[{"name":"Eggs","qty":1,"price":3.4}]')`);

@@ -106,7 +106,7 @@ export default function AdhocPlan() {
                     const title = byId.get(m.recipe_id)?.title ?? 'A recipe';
                     return (
                       <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                        <Link to={`/recipes/${m.recipe_id}`} className="min-w-0 flex-1 no-underline">
+                        <Link to={`/recipes/${m.recipe_id}?adhoc=${m.id}`} className="min-w-0 flex-1 no-underline">
                           <span className="block font-semibold">{title}</span>
                           <span className="block text-[12.5px] text-muted">{formatPortions(m.portions)} portions</span>
                         </Link>

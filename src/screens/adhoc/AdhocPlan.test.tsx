@@ -19,7 +19,8 @@ test('shows the ad-hoc meals as lunch and dinner, each opening its recipe', asyn
   h.repo.listAdhoc.mockResolvedValue({ meals: [meal('m1', 'r-doner', 'lunch'), meal('m2', 'r-honey', 'dinner')], items: [], ticks: new Map() });
   render(<AdhocPlan />, { wrapper: MemoryRouter });
   const lunch = await screen.findByRole('region', { name: 'Lunch' });
-  expect(within(lunch).getByRole('link', { name: /Doner/ })).toHaveAttribute('href', '/recipes/r-doner');
+  // The link carries the ad-hoc meal, so its tonight's version (if Claude saved one) shows.
+  expect(within(lunch).getByRole('link', { name: /Doner/ })).toHaveAttribute('href', '/recipes/r-doner?adhoc=m1');
   expect(within(screen.getByRole('region', { name: 'Dinner' })).getByRole('link', { name: /Honey Chilli/ })).toBeInTheDocument();
   expect(screen.getByText(/Your weekly plan is kept/)).toBeInTheDocument();
 });

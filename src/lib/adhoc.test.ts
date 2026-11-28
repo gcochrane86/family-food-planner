@@ -104,3 +104,15 @@ describe('weekMealsToPick', () => {
     expect(picks).toEqual([]);
   });
 });
+
+test("an ad-hoc meal with tonight's version is bought as that version", () => {
+  const version = { based_on: 'curry', note: 'Butter beans instead of chickpeas', steps: [], ingredients: [
+    { group_name: null, name: 'onion', qty: 1, unit: '', note: null, changed: false },
+    { group_name: null, name: 'butter beans', qty: 400, unit: 'g', note: null, changed: true },
+    { group_name: null, name: 'coconut milk', qty: 400, unit: 'ml', note: null, changed: false },
+  ] };
+  const { list } = buildAdhocList([{ ...meal('a', 'curry', 'dinner', 4), version }], recipes, [], []);
+  const names = list.map((i) => i.name);
+  expect(names).toContain('butter beans');
+  expect(names).not.toContain('canned chickpeas');
+});

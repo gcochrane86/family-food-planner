@@ -154,3 +154,48 @@ test('swap_meal never puts a snack on a dinner', async () => {
   expect(await makeChanger(db, 'h1', NOW).swapMeal({ date: '2026-11-17', recipe: 'beetroot hummus' })).toMatch(/Beetroot Hummus is a snack, not a dinner/);
   expect(db.writes()).toHaveLength(0);
 });
+
+describe('the ad-hoc plan (meals with no day)', () => {
+  const adhoc = (o: Record<string, unknown> = {}) => world({
+    adhoc_meals: [
+      { id: 'am1', recipe_id: 'pie', meal: 'dinner', portions: 4, version: null, recipes: { title: 'Fish Pie' } },
+      { id: 'am2', recipe_id: 'curry', meal: 'lunch', portions: 2, version, recipes: { title: 'Thai Green Curry' } },
+    ],
+    ...o,
+  });
+  const { date: _d, slot: _s, ...noDay } = versionArgs;
+
+  test('set_tonights_version with adhoc saves the version on that ad-hoc meal, by its recipe title', async () => {
+    const db = adhoc();
+    const text = await makeChanger(db, 'h1', NOW).setVersion({ ...noDay, adhoc: 'fish pie' });
+    expect(text).toContain("Saved tonight's version of Fish Pie in the ad-hoc plan");
+    const [w] = db.writes();
+    expect(w).toMatchObject({ table: 'adhoc_meals', method: 'update' });
+    expect(w.filters).toEqual([['household_id', 'h1'], ['id', 'am1']]);
+    expect((w.payload as { version: { based_on: string } }).version.based_on).toBe('pie');
+  });
+
+  test('an ad-hoc meal that is not there writes nothing and says what is', async () => {
+    const db = adhoc();
+    expect(await makeChanger(db, 'h1', NOW).setVersion({ ...noDay, adhoc: 'lasagne' })).toBe('No meal called "lasagne" in the ad-hoc plan. It has: Fish Pie (dinner), Thai Green Curry (lunch).');
+    expect(db.writes()).toHaveLength(0);
+  });
+
+  test('neither a day nor an ad-hoc meal: it asks for one', async () => {
+    expect(await makeChanger(adhoc(), 'h1', NOW).setVersion(noDay)).toBe('Give the date of a planned meal, or adhoc with the recipe title of a meal in the ad-hoc plan.');
+  });
+
+  test('clear_tonights_version with adhoc puts that meal back to the saved recipe', async () => {
+    const db = adhoc();
+    expect(await makeChanger(db, 'h1', NOW).clearVersion({ adhoc: 'Thai Green Curry' })).toBe('Thai Green Curry in the ad-hoc plan is back to the saved recipe.');
+    expect(db.writes()[0]).toMatchObject({ table: 'adhoc_meals', method: 'update', payload: { version: null }, filters: [['household_id', 'h1'], ['id', 'am2']] });
+    expect(await makeChanger(adhoc(), 'h1', NOW).clearVersion({ adhoc: 'Fish Pie' })).toBe("Fish Pie in the ad-hoc plan has no tonight's version.");
+  });
+
+  test('get_adhoc_plan lists the meals with their portions and any tonight\'s version', async () => {
+    const text = await makeChanger(adhoc(), 'h1', NOW).adhocPlan();
+    expect(text).toBe(['The ad-hoc plan (meals with no day; change one with set_tonights_version and adhoc: its recipe title):',
+      '- Dinner: Fish Pie, 4 portions', "- Lunch: Thai Green Curry, 2 portions · tonight's version: Yoghurt"].join('\n'));
+    expect(await makeChanger(adhoc({ adhoc_meals: [] }), 'h1', NOW).adhocPlan()).toBe('The ad-hoc plan is empty.');
+  });
+});

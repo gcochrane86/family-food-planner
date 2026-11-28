@@ -27,6 +27,7 @@ const readOnly = { readOnlyHint: true };
 const changes = { readOnlyHint: false, destructiveHint: false };
 const DATE = { type: 'string', description: 'The day, as YYYY-MM-DD (today to next Sunday)' };
 const SLOT = { type: 'string', enum: ['breakfast', 'lunch', 'dinner'], description: 'Which meal (default dinner)' };
+const ADHOC = { type: 'string', description: 'For a meal in the ad-hoc plan (no day), its recipe title, instead of date' };
 
 /** Runs a lookup; a failure comes back as words for Claude, never a stack. */
 const safely = async (run: () => Promise<string>, what = 'read the planner', success?: RegExp) => {
@@ -135,11 +136,11 @@ function server(read: Reader, change: ReturnType<typeof makeChanger>, plan: Retu
     handler: (args: Record<string, unknown>) => safely(() => change.swapMeal(args ?? {})),
   });
   mcp.tool('set_tonights_version', {
-    description: "Changes the plan (the household approves each call in Claude): saves tonight's version of the recipe on one day, for a swapped ingredient or a different method. The saved recipe is untouched. Read the recipe with get_recipe first, then send the full ingredients and steps for that day, for the recipe's own base portions. Every saved ingredient and step must be kept, named in replaces, or listed in removed_ingredients / removed_steps.",
+    description: "Changes the plan (the household approves each call in Claude): saves tonight's version of the recipe on one day, or on a meal in the ad-hoc plan (which has no days: give adhoc, its recipe title, instead of date; get_adhoc_plan lists them), for a swapped ingredient or a different method. The saved recipe is untouched. Read the recipe with get_recipe first, then send the full ingredients and steps, for the recipe's own base portions. Every saved ingredient and step must be kept, named in replaces, or listed in removed_ingredients / removed_steps.",
     inputSchema: {
-      type: 'object', required: ['date', 'note', 'ingredients', 'steps'],
+      type: 'object', required: ['note', 'ingredients', 'steps'],
       properties: {
-        date: DATE, slot: SLOT, note: { type: 'string', description: "One line: what's different tonight" },
+        date: DATE, slot: SLOT, adhoc: ADHOC, note: { type: 'string', description: "One line: what's different tonight" },
         ingredients: { type: 'array', items: { type: 'object', required: ['name'], properties: {
           name: { type: 'string' }, qty: { type: ['number', 'null'] }, unit: { type: 'string' }, note: { type: ['string', 'null'] },
           group_name: { type: ['string', 'null'] }, replaces: { type: 'string', description: 'The saved ingredient this one replaces' } } } },
@@ -156,10 +157,16 @@ function server(read: Reader, change: ReturnType<typeof makeChanger>, plan: Retu
     handler: (args: Record<string, unknown>) => safely(() => change.setVersion(args ?? {})),
   });
   mcp.tool('clear_tonights_version', {
-    description: "Changes the plan (the household approves each call in Claude): puts a day back to the saved recipe.",
-    inputSchema: { type: 'object', properties: { date: DATE, slot: SLOT }, required: ['date'] },
+    description: "Changes the plan (the household approves each call in Claude): puts a day, or a meal in the ad-hoc plan (adhoc: its recipe title), back to the saved recipe.",
+    inputSchema: { type: 'object', properties: { date: DATE, slot: SLOT, adhoc: ADHOC } },
     annotations: changes,
     handler: (args: Record<string, unknown>) => safely(() => change.clearVersion(args ?? {})),
+  });
+  mcp.tool('get_adhoc_plan', {
+    description: "The ad-hoc plan: the household's meals for a quick shop with no days (each with its portions and any tonight's version), kept apart from the week's plan. Read-only.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: readOnly,
+    handler: () => safely(() => change.adhocPlan()),
   });
   mcp.tool('get_plan_context', {
     description: "Call this before planning a week's dinners. How to plan (the household's priorities, in order), then everything the plan needs for that week as JSON: dates and office days, portions, rules (protein balance, time limits, Today's hour, day rules, other shops, what makes a meal, house and private rules), every plannable dinner with times and ingredients, recent dinners, freezer, pantry, pack sizes, whether the week already has a draft, how many new recipes are allowed and the rules for writing one, the app's own proposal and its daily balance, snack recipes and the days they can be made, and which recipes still need a nutrition estimate. Read-only.",

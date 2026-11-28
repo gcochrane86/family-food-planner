@@ -302,6 +302,8 @@ export interface AdhocMeal {
   meal: 'lunch' | 'dinner';
   portions: number;
   created_at: string;
+  /** Tonight's version Claude saved on this meal (migration 0032), if any. */
+  version?: unknown;
 }
 
 /** Something added by hand to the ad-hoc shop (toothpaste, bin bags). */

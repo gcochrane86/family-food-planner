@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { aisle } from './aisles';
 import { buildShoppingList, type CupboardCheck, type ShopItem } from './shopping';
+import { applyVersion } from '../../supabase/functions/_shared/slotVersion.ts';
 import type { AdhocItem, AdhocMeal, MealSlot, Recipe, RecipeDetail, Staple } from './types';
 
 /** A Monday the ad-hoc meals stand on, so the week's list-maker can buy for them (its day labels are taken off). */
@@ -23,7 +24,8 @@ export function buildAdhocList(meals: AdhocMeal[], recipes: Map<string, RecipeDe
   for (const m of meals) {
     const r = recipes.get(m.recipe_id);
     if (!r) continue;
-    asRecipes.set(m.id, { ...r, id: m.id, title: `${MEAL_LABEL[m.meal]}: ${r.title}` });
+    // Tonight's version, when Claude saved one on this meal, is what gets bought.
+    asRecipes.set(m.id, { ...applyVersion(r, m.version), id: m.id, title: `${MEAL_LABEL[m.meal]}: ${r.title}` });
     slots.push({
       date: ADHOC_DATE, slot: 'dinner', recipe_id: m.id, mode: 'cook', portions: m.portions, guests: 0, locked: false, reason: null,
       source_date: null, routine_choice: null, cooked_at: null, portions_verdict: null,
