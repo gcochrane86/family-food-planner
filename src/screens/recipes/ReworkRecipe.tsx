@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { repo } from '../../lib/repo';
 import type { RecipeRework } from '../../lib/types';
+import { openInClaude } from '../../lib/openClaude';
 
 /** The Claude app, asked to rework one recipe through the Family Food Planner connector (get_recipe_to_rework,
  *  rework_recipe). */
@@ -46,7 +47,7 @@ export default function ReworkRecipe({ recipeId, title, householdId, asking, onC
     return () => document.removeEventListener('keydown', onKey);
   }, [asking, onClose]);
 
-  const openClaude = (request: string) => window.open(reworkUrl(title, request), '_blank', 'noopener');
+  const openClaude = (request: string) => openInClaude(reworkUrl(title, request));
 
   async function send() {
     const request = text.trim();
@@ -79,7 +80,7 @@ export default function ReworkRecipe({ recipeId, title, householdId, asking, onC
       {rework && (
         <div role="status" aria-label="Rework" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm print:hidden">
           <span>
-            {open && <>Reworking in the Claude app. Approve the change there and it's saved here. <a href={reworkUrl(title, rework.request)} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">Open Claude again</a></>}
+            {open && <>Reworking in the Claude app. Approve the change there and it's saved here. <a href={reworkUrl(title, rework.request)} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openInClaude(reworkUrl(title, rework.request)); }} className="font-semibold text-accent underline">Open Claude again</a></>}
             {rework.status === 'done' && <span><b className="text-accent">✓ Reworked.</b> {rework.summary}</span>}
             {rework.status === 'failed' && <span className="text-warn">Couldn't rework it: {rework.summary ?? 'something went wrong.'}</span>}
           </span>

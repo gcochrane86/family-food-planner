@@ -22,6 +22,7 @@ import { cutGuide } from '../../lib/cutGuide';
 import { speakable } from '../../lib/voice';
 import { textAmountsNote } from '../../lib/stepAmounts';
 import { askClaudeUrl, versionKey } from '../../lib/askClaude';
+import { openInClaude } from '../../lib/openClaude';
 
 export default function CookMode() {
   const { id = '' } = useParams();
@@ -110,10 +111,10 @@ export default function CookMode() {
 
   function askClaude() {
     if (!step || !recipe) return;
-    window.open(askClaudeUrl({
+    openInClaude(askClaudeUrl({
       title: recipe.title, stepNo: index + 1, stepTotal: steps.length, stepTitle: step.title, stepBody: step.body,
       portions: portions > 0 ? portions : recipe.base_portions, at,
-    }), '_blank', 'noopener');
+    }));
     if (at) setWatchUntil(Date.now() + 30 * 60 * 1000);
   }
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { openInClaude } from '../../lib/openClaude';
 import type { Recipe } from '../../lib/types';
 import QuickSnack from './QuickSnack';
 
@@ -64,7 +65,7 @@ export default function AddRecipe({ householdId, onSnackAdded }: { householdId: 
     e.preventDefault();
     const r = request();
     if ('problem' in r) { setProblem(r.problem); return; }
-    window.open(`https://claude.ai/new?q=${encodeURIComponent(r.ask)}`, '_blank', 'noopener');
+    openInClaude(`https://claude.ai/new?q=${encodeURIComponent(r.ask)}`);
     reset(); setOpen(false);
   }
 

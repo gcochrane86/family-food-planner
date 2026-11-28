@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { onAppleTouch, openInClaude } from '../../lib/openClaude';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -117,6 +118,8 @@ function Form({ hid, week, replace, data }: { hid: string; week: string; replace
       setPhase('form');
       return;
     }
+    // On an iPhone or iPad the Claude app opens directly (no browser panel left over the planner).
+    if (onAppleTouch()) { openInClaude(url); navigate('/week'); return; }
     const tab = window.open(url, '_blank');
     if (!tab) { setPhase('blocked'); return; }
     tab.opener = null;
@@ -127,7 +130,7 @@ function Form({ hid, week, replace, data }: { hid: string; week: string; replace
     return (
       <div className="grid justify-items-start gap-3 rounded-2xl bg-accent-soft p-4">
         <p className="m-0 font-semibold">Your choices are saved.</p>
-        <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-accent px-4 py-3 font-semibold text-accent-ink no-underline">Open the Claude app</a>
+        <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openInClaude(url); }} className="rounded-xl bg-accent px-4 py-3 font-semibold text-accent-ink no-underline">Open the Claude app</a>
         <Link to="/week" className="font-semibold text-accent">Back to the week</Link>
       </div>
     );
