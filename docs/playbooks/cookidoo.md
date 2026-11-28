@@ -46,6 +46,12 @@ playbook) starts Claude for it within seconds. Its Claude passes JSON with `--fi
    - **`changed`:** open its `url` and **edit that recipe**. Never make a second copy of the same size. Replace the portions,
      ingredients and steps with the new text, put in the settings chips, save, then run `record-recipe` the same
      way.
+   - **The main photo.** When the item has a `photoFile` (a full path on this Mac), set it as the recipe's photo
+     while creating or editing it: find the page's photo/image file input with `find` or `read_page` and give it
+     the file with Claude in Chrome's `file_upload` (never click the upload button: that opens a file picker you
+     can't see). Replace any photo already there. If there's no `photoFile`, leave the photo alone. If the page
+     has nowhere to put a photo or the upload fails, save the recipe without it and say so in the summary; don't
+     fail the run for a photo.
    - **The `url` no longer opens** (the household deleted it): create it as `new` instead, record the new URL, and
      say so in the summary.
    - If a recipe can't be saved, stop here and finish as failed. Don't go on to My Week.
@@ -69,7 +75,8 @@ the household's OK. It makes (or updates) the Created Recipe only: **never touch
 1. `npm run -s cookidoo -- send-pending --household <id>`: a JSON list. `[]` means nothing to do.
 2. Take the oldest: `npm run -s cookidoo -- send-claim --send <id>`. If it's already taken, stop.
 3. `npm run -s cookidoo -- send-plan --send <id>` prints `recipeId`, `title`, `portions`, and either `refused`
-   (finish as failed with that reason) or `why`, `url` and `text`, exactly like a `send` item in a week's sync:
+   (finish as failed with that reason) or `why`, `url`, `text` and `photoFile`, exactly like a `send` item in a
+   week's sync (upload the main photo the same way):
    - `why: "new"`: create it as in step 4 of the scheduled sync, then `record-recipe` with its URL and `portions`.
    - `why: "changed"`: open its `url` and edit that recipe, then `record-recipe`.
    - `why: null`: it's already there at this size and unchanged. Nothing to do in Chrome.

@@ -8,6 +8,9 @@ const PHASE_ORDER: Record<string, number> = { prep_8pm: 0, finish: 1, reheat: 2 
 export interface CookidooText {
   title: string; portions: number; ingredients: string[]; steps: string[];
   stepsHtml: string[]; // the same steps for Cookidoo's step editor, with settings chips the TM7 can guide
+  /** The recipe's main photo (its storage path), uploaded as the Cookidoo recipe's photo. Left out when there's none,
+   *  so copies of recipes without a photo keep their fingerprint; a new or changed photo makes the copy need updating. */
+  photo?: string;
 }
 
 const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -166,7 +169,8 @@ export function copyTitle(title: string, portions: number, firstPortions: number
 /** The text for a recipe's copy at these portions. The first copy keeps the recipe's title; others say their size. */
 export function copyText(r: RecipeDetail & { cookidoo_portions?: number | null }, portions: number): CookidooText {
   const first = r.cookidoo_portions == null ? null : Math.ceil(Number(r.cookidoo_portions));
-  return { ...cookidooRecipe(r, portions), title: copyTitle(r.title, portions, first) };
+  const text = { ...cookidooRecipe(r, portions), title: copyTitle(r.title, portions, first) };
+  return r.hero_image_path ? { ...text, photo: r.hero_image_path } : text;
 }
 
 type Sendable = RecipeDetail & { cookidoo_own_url?: string | null; cookidoo_copies?: CookidooCopies | null; cookidoo_portions?: number | null; cookidoo_status?: string };
@@ -176,8 +180,11 @@ type Sendable = RecipeDetail & { cookidoo_own_url?: string | null; cookidoo_copi
 export function sendButton(r: Sendable, shown: number): { label: string; portions: number } | null {
   if (!hasTm7Steps(r) || r.cookidoo_own_url) return null;
   const portions = Math.min(40, Math.max(1, Math.ceil(shown)));
-  if (!r.cookidoo_copies?.[String(portions)]) return { label: 'Send to Cookidoo', portions };
-  return r.cookidoo_status === 'outdated' ? { label: 'Update in Cookidoo', portions } : null;
+  const copy = r.cookidoo_copies?.[String(portions)];
+  if (!copy) return { label: 'Send to Cookidoo', portions };
+  // Edited since, or sent before its main photo was added or changed.
+  const stale = r.cookidoo_status === 'outdated' || copy.hash !== textHash(copyText(r, portions));
+  return stale ? { label: 'Update in Cookidoo', portions } : null;
 }
 
 /** What Claude does for one recipe sent on its own: create it, edit that size's copy, or nothing (`why` null: it's

@@ -14,10 +14,26 @@
 //   npx tsx scripts/cookidoo.ts send-finish < f.json              {"run":"<send id>","status":"done"|"failed","summary"}
 import { copyText, copyToUse, sendPlan, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, textHash, type CookidooCopies } from '../src/lib/cookidoo';
 import type { MealSlot, RecipeDetail } from '../src/lib/types';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
 import { arg, command, db, fail, must, read, stdin } from './cliShared';
 import { parseCookidooFinish, parseRecordDay, parseRecordOwn, parseRecordRecipe } from './cookidooInput';
 
 const STALE_MS = 2 * 60 * 60 * 1000;
+/** Where a recipe's main photo is saved for Chrome to upload to Cookidoo (git-ignored, inside the project). */
+const PHOTO_DIR = resolve('seed/private/cookidoo-photos');
+
+/** Saves the recipe's main photo for upload and gives its full path; null when there's none or it can't be read
+ *  (the recipe still goes, without a photo). */
+async function photoFile(recipeId: string, path: string | undefined): Promise<string | null> {
+  if (!path) return null;
+  const { data, error } = await db.storage.from('recipe-images').download(path);
+  if (error || !data) return null;
+  await mkdir(PHOTO_DIR, { recursive: true });
+  const file = resolve(PHOTO_DIR, `${recipeId}${extname(path) || '.jpg'}`);
+  await writeFile(file, Buffer.from(await data.arrayBuffer()));
+  return file;
+}
 type Run = { id: string; plan_week_id: string; status: string; started_at: string | null; requested_at: string };
 type CookidooRecipe = RecipeDetail & { cookidoo_status: string; cookidoo_url: string | null; cookidoo_portions: number | null; cookidoo_hash: string | null; cookidoo_own_url: string | null; cookidoo_copies: CookidooCopies | null };
 type Ing = RecipeDetail['ingredients'][number] & { recipe_id: string };
@@ -101,7 +117,7 @@ async function plan() {
       // Re-seeded with no real change: nothing to send, so it's up to date again.
       must(await db.from('recipes').update({ cookidoo_status: 'sent' }).eq('id', id), 'Marking an unchanged recipe up to date');
     }
-    if (use.why) send.push({ recipeId: id, why: use.why, url: use.url, portions, text });
+    if (use.why) send.push({ recipeId: id, why: use.why, url: use.url, portions, text, photoFile: await photoFile(id, text.photo) });
   }
   const changes = myWeekChanges(
     cooked.map((s) => ({ date: s.date, recipeId: s.recipe_id!, portions: sizes.get(s.recipe_id!) ?? null })),
@@ -220,7 +236,8 @@ async function sendPlanCmd() {
   if (!('refused' in p) && !p.why && r!.cookidoo_status === 'outdated') {
     must(await db.from('recipes').update({ cookidoo_status: 'sent' }).eq('id', r!.id), 'Marking an unchanged recipe up to date');
   }
-  console.log(JSON.stringify({ send: { id: send.id, household: send.household_id, status: send.status }, recipeId: r!.id, title: r!.title, ...p }, null, 2));
+  const photo = 'refused' in p || !p.why ? null : await photoFile(r!.id, p.text.photo);
+  console.log(JSON.stringify({ send: { id: send.id, household: send.household_id, status: send.status }, recipeId: r!.id, title: r!.title, ...p, photoFile: photo }, null, 2));
 }
 
 async function sendFinish() {

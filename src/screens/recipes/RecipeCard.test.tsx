@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fakeRepo, type FakeRepo } from '../../test/fakeRepo';
 import { HONEY, HONEY_VERSION, NEXT_WEEK } from '../../test/fixtures';
 import RecipeCard from './RecipeCard';
+import { copyText, textHash } from '../../lib/cookidoo';
 
 const h = vi.hoisted(() => ({ repo: null as unknown as FakeRepo }));
 vi.mock('../../lib/repo', () => ({ get repo() { return h.repo; } }));
@@ -335,7 +336,7 @@ test("a send that couldn't finish says why, and can be tried again", async () =>
 });
 
 test('no Send to Cookidoo for a size already there, unchanged; Update when the recipe changed since', async () => {
-  const copies = { '3': { url: 'https://cookidoo.co.uk/created-recipes/en-GB/A', hash: 'x' } };
+  const copies = { '3': { url: 'https://cookidoo.co.uk/created-recipes/en-GB/A', hash: textHash(copyText(HONEY, 3)) } };
   h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'sent', cookidoo_copies: copies });
   const { unmount } = open('r-honey');
   await screen.findByRole('link', { name: 'Open in Cookidoo' });

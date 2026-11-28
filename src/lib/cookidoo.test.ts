@@ -180,7 +180,7 @@ describe('send one recipe to Cookidoo', () => {
     expect(sendButton({ ...HONEY, ...none, cookidoo_own_url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r1' }, 4)).toBeNull();
   });
   test('already in Cookidoo at these portions: no button (its link is there); edited since: Update', () => {
-    const sent = { ...HONEY, ...none, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: 'x' } }, cookidoo_status: 'sent' as const };
+    const sent = { ...HONEY, ...none, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: textHash(copyText({ ...HONEY, ...none }, 4)) } }, cookidoo_status: 'sent' as const };
     expect(sendButton(sent, 4)).toBeNull();
     expect(sendButton(sent, 6)).toEqual({ label: 'Send to Cookidoo', portions: 6 });
     expect(sendButton({ ...sent, cookidoo_status: 'outdated' }, 4)).toEqual({ label: 'Update in Cookidoo', portions: 4 });
@@ -193,6 +193,18 @@ describe('send one recipe to Cookidoo', () => {
     expect(sendPlan(made, 4)).toMatchObject({ why: null, url: 'https://cookidoo.co.uk/created-recipes/en-GB/a' });
     expect(sendPlan({ ...made, title: 'Renamed' }, 4)).toMatchObject({ why: 'changed', url: 'https://cookidoo.co.uk/created-recipes/en-GB/a' });
     expect(sendPlan(made, 6)).toMatchObject({ why: 'new', text: { title: `${HONEY.title} (6 portions)` } });
+  });
+  test('the main photo goes with the copy; a copy sent before it had one, or before it changed, needs updating', () => {
+    const r = { ...HONEY, ...none, hero_image_path: 'h1/honey.jpg' };
+    expect(sendPlan(r, 4)).toMatchObject({ why: 'new', text: { photo: 'h1/honey.jpg' } });
+    expect(copyText({ ...HONEY, hero_image_path: null }, 4)).not.toHaveProperty('photo');
+    const noPhoto = textHash(copyText({ ...r, hero_image_path: null, cookidoo_portions: 4 }, 4));
+    const sent = { ...r, cookidoo_portions: 4, cookidoo_status: 'sent' as const, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: noPhoto } } };
+    expect(sendPlan(sent, 4)).toMatchObject({ why: 'changed' });
+    expect(sendButton(sent, 4)).toEqual({ label: 'Update in Cookidoo', portions: 4 });
+    const withPhoto = { ...sent, cookidoo_copies: { 4: { url: 'https://cookidoo.co.uk/created-recipes/en-GB/a', hash: textHash(copyText(sent, 4)) } } };
+    expect(sendButton(withPhoto, 4)).toBeNull();
+    expect(sendButton({ ...withPhoto, hero_image_path: 'h1/honey-2.jpg' }, 4)).toEqual({ label: 'Update in Cookidoo', portions: 4 });
   });
   test('a recipe Cookidoo shouldn\'t have is refused with a reason', () => {
     expect(sendPlan({ ...HONEY, ...none, steps: [] }, 4)).toEqual({ refused: 'This recipe has no Thermomix steps, so there is nothing for Cookidoo.' });
