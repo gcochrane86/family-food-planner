@@ -18,18 +18,19 @@ import { makePlanner } from '../_shared/askClaudePlan.ts';
 import { makeRecipeAdder } from '../_shared/askClaudeRecipe.ts';
 import { makeHeroImage } from '../_shared/heroMake.ts';
 import { makeYouTubeReader } from '../_shared/youtube.ts';
+import { toolResult } from '../_shared/askClaude.ts';
 import { MEAL_SPEC } from '../_shared/mealSpec.ts';
 
 const notFound = () => new Response('Not found', { status: 404 });
-const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
+const text = (t: string) => toolResult(t);
 const readOnly = { readOnlyHint: true };
 const changes = { readOnlyHint: false, destructiveHint: false };
 const DATE = { type: 'string', description: 'The day, as YYYY-MM-DD (today to next Sunday)' };
 const SLOT = { type: 'string', enum: ['breakfast', 'lunch', 'dinner'], description: 'Which meal (default dinner)' };
 
 /** Runs a lookup; a failure comes back as words for Claude, never a stack. */
-const safely = async (run: () => Promise<string>, what = 'read the planner') => {
-  try { return text(await run()); } catch (e) { return text(`Couldn't ${what} just now: ${e instanceof Error ? e.message : String(e)}`); }
+const safely = async (run: () => Promise<string>, what = 'read the planner', success?: RegExp) => {
+  try { return toolResult(await run(), success); } catch (e) { return text(`Couldn't ${what} just now: ${e instanceof Error ? e.message : String(e)}`); }
 };
 
 function server(read: Reader, change: ReturnType<typeof makeChanger>, plan: ReturnType<typeof makePlanner>, recipes: ReturnType<typeof makeRecipeAdder>,
@@ -167,7 +168,7 @@ function server(read: Reader, change: ReturnType<typeof makeChanger>, plan: Retu
     handler: (args: { week?: string }) => safely(() => plan.context(args ?? {})),
   });
   mcp.tool('save_week_plan', {
-    description: "Changes the plan (the household approves each call in Claude): saves a week's dinners as a draft. Any new recipes are added first (up to the allowance, written to the newRecipeRules from get_plan_context), the app fills breakfasts and lunches around the dinners, and the household approves the week in the app. Replaces a draft, never an approved week; all or nothing. Agree the dinners with the household before saving.",
+    description: "Changes the plan (the household approves each call in Claude): saves a week's dinners as a draft. Any new recipes are added first (up to the allowance, written to the newRecipeRules from get_plan_context), the app fills breakfasts and lunches around the dinners, and the household approves the week in the app. Replaces a draft, never an approved week; all or nothing. Agree the dinners with the household before saving, and save again after any change they ask for: only a reply starting \"Saved a draft\" means the app changed.",
     inputSchema: {
       type: 'object', required: ['summary', 'dinners'],
       properties: {
@@ -194,7 +195,7 @@ function server(read: Reader, change: ReturnType<typeof makeChanger>, plan: Retu
       },
     },
     annotations: changes,
-    handler: (args: Record<string, unknown>) => safely(() => plan.save(args ?? {}), 'save the week'),
+    handler: (args: Record<string, unknown>) => safely(() => plan.save(args ?? {}), 'save the week', /^Saved a draft/),
   });
   mcp.tool('save_nutrition', {
     description: "Changes recipes (the household approves each call in Claude): saves nutrition estimates per serving (the recipe divided by the number it serves; an adult eats 1.25 servings, the toddler 0.5), worked out from the ingredients, for recipes (by slug or title) and for breakfasts and lunches that are names (get_plan_context nutritionMissing). Each estimate: protein_g, fibre_g, veg_portions and fruit_portions (80g portions), true/false for healthy_fat (olive oil, oily fish, nuts or seeds, avocado), oily_fish, legumes, red_meat, processed_meat, and kcal, fat_g, sat_fat_g, carbs_g, sugars_g, " + FREE_SUGARS + " and salt_g. All or nothing.",

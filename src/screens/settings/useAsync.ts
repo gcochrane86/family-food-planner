@@ -41,8 +41,10 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[], options: { 
       if (document.visibilityState !== 'visible') return;
       run().then((d) => { setData(d); setFresh(true); }).catch(() => {});
     };
+    // Focus too: beside the Claude app on an iPad the app never leaves the screen, it's just tapped back into.
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
   }, [run, onReturn]);
   useEffect(() => {
     if (!keep || data === null) return;

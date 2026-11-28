@@ -344,3 +344,13 @@ export function formatHousehold(d: HouseholdData, mealSpec: { title: string; tex
   if (strings(s.lunches).length) out.push(`Home lunches: ${strings(s.lunches).join(', ')}`);
   return out.join('\n');
 }
+
+/** A tool's reply for Claude. A change tool passes what its success starts with: anything else (a refusal or a
+ *  failure) is marked as an error and says plainly that nothing changed, so Claude can't tell the household it's saved.
+ *  A "Couldn't …" from any tool is an error too. */
+export function toolResult(t: string, success?: RegExp): { content: { type: 'text'; text: string }[]; isError?: true } {
+  const failed = /^Couldn't /.test(t) || (success !== undefined && !success.test(t));
+  if (!failed) return { content: [{ type: 'text', text: t }] };
+  const said = success !== undefined && !/^Couldn't /.test(t) ? `NOT SAVED: nothing in the app changed. Tell the household. ${t}` : t;
+  return { content: [{ type: 'text', text: said }], isError: true };
+}

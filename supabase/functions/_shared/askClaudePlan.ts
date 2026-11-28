@@ -21,7 +21,7 @@ const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).g
 
 /** How to plan, in the order the household's Planner page sets (shown before the context). */
 export const HOW_TO_PLAN = [
-  'Plan the dinners for this week with the household, then save them with save_week_plan (they approve the call, then approve the week in the app). Talk it through first: show the dinners and why before saving.',
+  'Plan the dinners for this week with the household, then save them with save_week_plan (they approve the call, then approve the week in the app). Talk it through first: show the dinners and why, and save only once they agree. If they change anything after a save, save the whole week again before saying it\'s done (it replaces the draft). Only a reply starting "Saved a draft" means the app changed: never tell them it\'s saved otherwise, and if a save is refused, say so and what to do.',
   'In this order of priority:',
   '1. Meal specifications and the private rules: every dinner meets them (never name or hint at the private rules in anything you write).',
   '2. The household\'s note and the day rules (a fish dinner on Thursday); on another shop\'s day, a dinner built on what it sells.',

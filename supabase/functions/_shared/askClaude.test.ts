@@ -1,6 +1,6 @@
 import {
   findRecipes, formatHousehold, formatPantry, formatProducts, formatRecipe, formatWeek, INSTRUCTIONS, keyMatches,
-  makeReader, pickRecipe, weekStartFor, type RecipeRow,
+  makeReader, pickRecipe, toolResult, weekStartFor, type RecipeRow,
 } from './askClaude';
 import { tableDb } from './testDb';
 
@@ -290,4 +290,13 @@ test("formatWeek lists each person's snacks and meal partners", () => {
   });
   expect(text).toContain('With breakfast: A 2 × Boiled egg, B 1 × Boiled egg');
   expect(text).toContain('Afternoon snack: A 2 × Protein balls');
+});
+
+test('toolResult: a change that did not happen comes back to Claude as an error, so it can\'t say it was saved', () => {
+  expect(toolResult('Saved a draft for the week of Mon 30 Nov:', /^Saved/)).toEqual({ content: [{ type: 'text', text: 'Saved a draft for the week of Mon 30 Nov:' }] });
+  const refused = toolResult('The week of Mon 30 Nov is already approved, so it can\'t be replanned here.', /^Saved/);
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0].text).toMatch(/^NOT SAVED: nothing in the app changed\. Tell the household\. The week of Mon 30 Nov/);
+  expect(toolResult("Couldn't save the week just now: timeout").isError).toBe(true);
+  expect(toolResult('Thai Green Curry: 4 portions').isError).toBeUndefined();
 });

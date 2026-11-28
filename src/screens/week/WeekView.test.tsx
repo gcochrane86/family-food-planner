@@ -1088,6 +1088,15 @@ test('coming back to the app (from the Claude app, say) loads the week again, so
   expect(h.repo.getWeek.mock.calls.length).toBeGreaterThan(before);
 });
 
+test('tapping back into the app beside the Claude app (an iPad split screen, still visible) loads the week again', async () => {
+  render(<WeekView />, { wrapper: MemoryRouter });
+  await screen.findAllByRole('button', { name: /Mon|Tue|Wed/ });
+  const before = h.repo.getWeek.mock.calls.length;
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(h.repo.getWeek.mock.calls.length).toBeGreaterThan(before);
+});
+
 describe("a day's hour: prep for the next day", () => {
   const prep = (title: string, must = false) => ({ id: title, phase: 'prep_8pm' as const, position: 1, at_minute: null, title, body: 'Do it.', machine: null, settings: null, timer_minutes: 5, image_path: null, image_source: null, needs_night_before: must });
   const salmon = (steps: ReturnType<typeof prep>[]) => ({ ...HONEY, id: 'r-salmon', title: 'Miso Salmon', steps: [...steps, ...HONEY.steps.filter((s) => s.phase === 'finish')] });
