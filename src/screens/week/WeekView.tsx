@@ -6,6 +6,7 @@ import DaySheet from './DaySheet';
 import FeedbackCard from './FeedbackCard';
 import ApprovedSheet from './ApprovedSheet';
 import SnackSheet, { SnacksTile } from './SnackSheet';
+import { openInClaude } from '../../lib/openClaude';
 import ShoppingSheet from './ShoppingSheet';
 import ClaudeWeekNotes, { Failed, Planning, planPath, usePlanRequest } from './PlanWithClaude';
 import DayTile from './DayTile';
@@ -153,7 +154,8 @@ export default function WeekView() {
       {w.week && <ClaudeWeekNotes w={w} plan={plan} />}
 
       {!w.loading && (
-        <a href="https://claude.ai/new" target="_blank" rel="noreferrer" className="justify-self-start font-semibold text-accent underline">
+        <a href="https://claude.ai/new" target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openInClaude('https://claude.ai/new'); }}
+          className="justify-self-start font-semibold text-accent underline">
           Ask Claude about recipes and the plan ↗
         </a>
       )}
