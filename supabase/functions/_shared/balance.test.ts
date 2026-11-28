@@ -191,6 +191,11 @@ describe('each meal\'s estimate', () => {
     expect(mealEstimates(D, day({ dinner: 'nothing' }), recipes, routines).dinner).toBeNull();
     expect(mealEstimates(D, day({ dinner: null, dinnerMode: 'out' }), recipes, routines).dinner).toBeUndefined();
   });
+
+  test('out for lunch has no lunch estimate, even with a lunch name left on it', () => {
+    const slots = day().map((s) => (s.slot === 'lunch' ? { ...s, mode: 'out', reason: 'Packed lunch', routine_choice: 'Leftovers' } : s));
+    expect(mealEstimates(D, slots, recipes, routines).lunch).toBeUndefined();
+  });
 });
 
 describe("each person's snacks and partners", () => {

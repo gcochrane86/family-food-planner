@@ -117,7 +117,7 @@ function parts(date: string, slots: BalanceSlot[], recipes: Recipes, routines: R
   const breakfast = !b ? undefined : b.recipe_id ? recipeEstimate(recipes, b.recipe_id) : routineEstimate(routines, b.routine_choice ?? b.reason);
   const l = on('lunch');
   let lunch: Nutrition | null | undefined;
-  if (!l) lunch = undefined;
+  if (!l || l.mode === 'out') lunch = undefined;
   else if (l.recipe_id) lunch = recipeEstimate(recipes, l.recipe_id);
   else if (l.source_date || l.routine_choice === 'Leftovers') {
     const from = slots.find((s) => s.date === (l.source_date ?? addDays(date, -1)) && s.slot === 'dinner');

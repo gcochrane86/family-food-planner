@@ -223,6 +223,21 @@ test('out tonight on the cook-once dinner sends the next lunch back to its routi
   expect(saved.find((s) => s.date === '2026-10-20' && s.slot === 'lunch')!.mode).toBe('routine');
 });
 
+test('out for lunch: from the lunch options, shown on the day and its tile, and a lunch can be picked again', async () => {
+  render(<WeekView />, { wrapper: MemoryRouter });
+  await openDay('Tue');
+  await user().click(within(opts(/Tuesday/, 'Lunch')).getByRole('button', { name: 'Out for lunch' }));
+  const saved = h.repo.saveSlots.mock.calls.at(-1)![0].find((s) => s.date === '2026-10-20' && s.slot === 'lunch')!;
+  expect(saved).toMatchObject({ mode: 'out', recipe_id: null, source_date: null, routine_choice: null, reason: 'Out for lunch' });
+  expect(within(day(/Tuesday/)).getByRole('button', { name: /^Lunch: Out for lunch/ })).toBeInTheDocument();
+  await user().click(within(opts(/Tuesday/, 'Lunch')).getByRole('button', { name: 'Sandwich' }));
+  const back = h.repo.saveSlots.mock.calls.at(-1)![0].find((s) => s.date === '2026-10-20' && s.slot === 'lunch')!;
+  expect(back).toMatchObject({ mode: 'routine', routine_choice: 'Chicken sandwich' });
+  await user().click(within(opts(/Tuesday/, 'Lunch')).getByRole('button', { name: 'Out for lunch' }));
+  await user().keyboard('{Escape}');
+  expect(within(await tile('Tuesday 20')).getByText('Out for lunch')).toBeInTheDocument();
+});
+
 test('guests +2 shows the new portions', async () => {
   render(<WeekView />, { wrapper: MemoryRouter });
   await openDay('Fri');

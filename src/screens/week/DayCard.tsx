@@ -198,7 +198,14 @@ export default function DayCard({ date, w, hideTitle = false, onSwap }: { date: 
 
   let lunchCard: React.ReactNode = null;
   if (lunch) {
-    if (lunchChoice) {
+    if (lunch.mode === 'out') {
+      lunchCard = (
+        <HoldCard label="Lunch: Out for lunch" onHold={() => setSheet('lunch')}>
+          <div className="grid aspect-[16/9] place-items-center bg-surface-2 font-display text-lg font-bold text-muted">Out for lunch</div>
+          {caption('Out for lunch', 'Nothing to make')}
+        </HoldCard>
+      );
+    } else if (lunchChoice) {
       const opt = lunchOptions.find((o) => o.value === picked) ?? lunchOptions[0];
       const name = opt?.name ?? picked;
       const r = opt?.recipe;
@@ -260,8 +267,15 @@ export default function DayCard({ date, w, hideTitle = false, onSwap }: { date: 
 
       {sheet === 'lunch' && lunch && (
         <OptionsSheet title="Lunch options" onClose={closeSheet}>
-          <MealOptions label="Lunch" groups={LUNCH_GROUPS} usage={lunchUsage} options={lunchOptions} picked={lunchChoice ? picked : lunch.source_date && lastNightRecipe ? 'Leftovers' : ''} addTo={`/recipes?lunch=${date}`}
-            onPick={(v) => { if (lunchChoice || v !== 'Leftovers') w.lunch(date, v); }} onAdd={(n, photo) => w.addMealOption('lunch', n, photo)} onRemove={(v) => w.removeMealOption('lunch', v)} />
+          <section aria-label="More lunch options" className="overflow-hidden rounded-[20px] bg-surface shadow-sm">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 font-semibold">
+              <span>Out for lunch<small className="block font-normal text-muted">{lunch.mode === 'out' ? 'Pick a lunch below to have one after all' : 'Nothing to make or reheat'}</small></span>
+              <button type="button" aria-pressed={lunch.mode === 'out'} onClick={() => w.lunchOut(date)}
+                className={`rounded-xl border px-3.5 py-2 font-semibold ${lunch.mode === 'out' ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface'}`}>Out for lunch</button>
+            </div>
+          </section>
+          <MealOptions label="Lunch" groups={LUNCH_GROUPS} usage={lunchUsage} options={lunchOptions} picked={lunch.mode === 'out' ? '' : lunchChoice ? picked : lunch.source_date && lastNightRecipe ? 'Leftovers' : ''} addTo={`/recipes?lunch=${date}`}
+            onPick={(v) => { if (lunchChoice || lunch.mode === 'out' || v !== 'Leftovers') w.lunch(date, v); }} onAdd={(n, photo) => w.addMealOption('lunch', n, photo)} onRemove={(v) => w.removeMealOption('lunch', v)} />
         </OptionsSheet>
       )}
 
