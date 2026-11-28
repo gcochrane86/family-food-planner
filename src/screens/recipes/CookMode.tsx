@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ProgressLine from '../../components/ProgressLine';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
@@ -21,6 +21,7 @@ import CutGuideView from '../../components/CutGuide';
 import { cutGuide } from '../../lib/cutGuide';
 import { speakable } from '../../lib/voice';
 import { textAmountsNote } from '../../lib/stepAmounts';
+import { askClaudeUrl, versionKey } from '../../lib/askClaude';
 
 export default function CookMode() {
   const { id = '' } = useParams();
@@ -45,6 +46,44 @@ export default function CookMode() {
   const touch = useRef<{ x: number; y: number } | null>(null);
   useWakeLock();
 
+  // After "Ask Claude", watch for 30 minutes for tonight's version Claude saves (approved in the Claude app, beside cook
+  // mode on an iPad), and show it in place on the same step. Only when opened from a day: that's where it's saved.
+  const [watchUntil, setWatchUntil] = useState(0);
+  const [updated, setUpdated] = useState(false);
+  const current = useRef(recipe);
+  current.current = recipe;
+  const atKey = at ? `${at.day}|${at.slot}` : '';
+  useEffect(() => {
+    if (!watchUntil || !atKey || !householdId) return;
+    const [day, slot] = atKey.split('|') as [string, NonNullable<typeof at>['slot']];
+    let live = true;
+    let busy = false;
+    let shown: ReturnType<typeof setTimeout> | null = null;
+    const check = async () => {
+      if (busy || !live) return;
+      if (Date.now() > watchUntil) { setWatchUntil(0); return; }
+      busy = true;
+      try {
+        const fresh = await loadDayRecipe(id, householdId, { day, slot });
+        const was = current.current;
+        if (live && fresh && was && versionKey(fresh) !== versionKey(was)) {
+          setData(fresh);
+          setUpdated(true);
+          if (shown) clearTimeout(shown);
+          shown = setTimeout(() => setUpdated(false), 8000);
+        }
+      } catch { /* try again next time */ } finally { busy = false; }
+    };
+    const timer = setInterval(() => void check(), 5000);
+    const onBack = () => { if (document.visibilityState !== 'hidden') void check(); };
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      live = false; clearInterval(timer); if (shown) clearTimeout(shown);
+      window.removeEventListener('focus', onBack); document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [watchUntil, atKey, id, householdId, setData]);
+
   const close = () => navigate(`/recipes/${id}${at ? `?${dayQuery(at)}` : ''}`);
   // The portions picked on the recipe page, so each step's amounts match the ingredients list.
   const [params] = useSearchParams();
@@ -68,6 +107,15 @@ export default function CookMode() {
   const steps = [...prepSteps, ...finishSteps];
   const step: RecipeStep | undefined = steps[Math.min(index, steps.length - 1)];
   const last = index >= steps.length - 1;
+
+  function askClaude() {
+    if (!step || !recipe) return;
+    window.open(askClaudeUrl({
+      title: recipe.title, stepNo: index + 1, stepTotal: steps.length, stepTitle: step.title, stepBody: step.body,
+      portions: portions > 0 ? portions : recipe.base_portions, at,
+    }), '_blank', 'noopener');
+    if (at) setWatchUntil(Date.now() + 30 * 60 * 1000);
+  }
 
   const goBack = () => { if (index > 0) { setIndex((i) => i - 1); setPhotoError(null); } };
   const goNext = () => { if (!last) { setIndex((i) => i + 1); setPhotoError(null); } };
@@ -126,7 +174,11 @@ export default function CookMode() {
           onClose={() => { if (cutting.made) void reloadPrep(); setCutting(null); }} />
       )}
       <div className="flex items-center justify-between gap-3">
-        <span aria-hidden="true" />
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={askClaude} disabled={!step}
+            className="h-10 rounded-full bg-[#E9ECE4] px-4 text-sm font-semibold text-[#1B211D] disabled:opacity-35">Ask Claude</button>
+          {updated && <span role="status" className="rounded-full bg-[#2D6A3E] px-3 py-1 text-sm font-semibold text-white">Updated from Claude</span>}
+        </div>
         <div className="relative flex items-center gap-2">
           <ListenSwitch light onNext={goNext} onBack={goBack} text={() => (step ? speakable(step.title, step.body) : '')} />
           <button type="button" aria-label="Cook mode settings" aria-haspopup="menu" aria-expanded={menuOpen} disabled={!step}

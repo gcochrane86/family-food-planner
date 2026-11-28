@@ -251,3 +251,54 @@ describe('amounts written in a step', () => {
     expect(screen.queryByText(/Amounts in the words/)).not.toBeInTheDocument();
   });
 });
+
+describe('Ask Claude', () => {
+  test('opens the Claude app with the recipe, the step on screen and the day', async () => {
+    const win = vi.spyOn(window, 'open').mockReturnValue(null);
+    h.repo.getWeek.mockResolvedValue({ week: null, slots: [] });
+    open('?portions=3&day=2026-10-19&slot=dinner');
+    await screen.findByRole('heading', { name: 'Rice on' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    const url = new URL(win.mock.calls[0][0] as string);
+    expect(url.origin).toBe('https://claude.ai');
+    const q = url.searchParams.get('q')!;
+    expect(q).toContain(HONEY.title);
+    expect(q).toContain('step 2 of 2, "Final toss"');
+    expect(q).toContain('set_tonights_version for 2026-10-19 (dinner)');
+    expect(q).toContain('3 portions');
+    win.mockRestore();
+  });
+
+  test("when Claude saves tonight's version, cook mode updates on the same step", async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    let version: typeof HONEY_VERSION | null = null;
+    h.repo.getWeek.mockImplementation(async (_hid: string, ws: string) => (ws === NEXT_WEEK.week.week_start
+      ? { week: NEXT_WEEK.week, slots: NEXT_WEEK.slots.map((s) => (s.date === '2026-10-19' && s.slot === 'dinner' ? { ...s, version } : s)) }
+      : { week: null, slots: [] }));
+    h.repo.getRecipe.mockResolvedValue(HONEY);
+    open('?day=2026-10-19&slot=dinner');
+    await screen.findByRole('heading', { name: 'The bulk sauce' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(screen.getByRole('heading', { name: 'Rice on' })).toBeInTheDocument();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    version = HONEY_VERSION;
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(screen.getByRole('heading', { name: 'Rice on' })).toBeInTheDocument();
+    expect(screen.getByText(/twice and start/)).toBeInTheDocument();
+    expect(screen.getByText(/Tonight's version: Turkey instead of chicken/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Updated from Claude');
+  });
+
+  test('from the library (no day), it does not watch for changes', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    open();
+    await screen.findByRole('heading', { name: 'Rice on' });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = h.repo.getRecipe.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+    expect(h.repo.getRecipe.mock.calls.length).toBe(calls);
+  });
+});
