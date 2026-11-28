@@ -167,3 +167,17 @@ export function copyTitle(title: string, portions: number, firstPortions: number
 export function finishStatus(run: { requested_at: string; started_at: string | null }, wanted: 'done' | 'failed'): 'done' | 'failed' | 'requested' {
   return run.started_at && Date.parse(run.requested_at) > Date.parse(run.started_at) ? 'requested' : wanted;
 }
+
+const isCookidoo = (u: string | null | undefined): u is string => {
+  try { const h = new URL(u ?? '').hostname; return /^https:/.test(u!) && (h === 'cookidoo.co.uk' || h.endsWith('.cookidoo.co.uk') || /(^|\.)cookidoo\.[a-z.]+$/.test(h)); } catch { return false; }
+};
+
+/** Where the recipe page's Open in Cookidoo button goes: a Cookidoo recipe's own page, else each Created Recipe size
+ *  (smallest first), else the older single link. Only https Cookidoo addresses. */
+export function cookidooLinks(r: { cookidoo_own_url?: string | null; cookidoo_copies?: CookidooCopies | null; cookidoo_url?: string | null }): { url: string; portions: number | null }[] {
+  if (isCookidoo(r.cookidoo_own_url)) return [{ url: r.cookidoo_own_url, portions: null }];
+  const copies = Object.entries(r.cookidoo_copies ?? {})
+    .filter(([, c]) => isCookidoo(c?.url)).map(([p, c]) => ({ url: c.url, portions: Number(p) })).sort((a, b) => a.portions - b.portions);
+  if (copies.length) return copies;
+  return isCookidoo(r.cookidoo_url) ? [{ url: r.cookidoo_url, portions: null }] : [];
+}

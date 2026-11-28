@@ -1,5 +1,5 @@
 import { HONEY, NEXT_WEEK } from '../test/fixtures';
-import { copyTitle, copyToUse, cookidooRecipe, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, settingsHtml, textHash } from './cookidoo';
+import { cookidooLinks, copyTitle, copyToUse, cookidooRecipe, finishStatus, hasTm7Steps, myWeekChanges, portionsToSend, settingsHtml, textHash } from './cookidoo';
 import { formatQty } from './recipes';
 
 test('only the TM7 steps are sent, with just the ingredients they use, scaled', () => {
@@ -149,4 +149,23 @@ describe('settings chips', () => {
     const c = cookidooRecipe({ ...HONEY, steps: [{ ...HONEY.steps[1], body: 'Rinse the **rice** & start <now>.', settings: '20 min · 100°C · speed 4' }] }, 3);
     expect(c.stepsHtml).toEqual(['Rinse the rice &amp; start &lt;now&gt;. <cr-tts time="1200" time-unit="s" temperature="100" temperature-unit="C" speed="4">20 min/100°C/speed 4</cr-tts>']);
   });
+});
+
+test('cookidooLinks: a Cookidoo recipe opens its own page', () => {
+  expect(cookidooLinks({ cookidoo_own_url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r1', cookidoo_copies: {}, cookidoo_url: null }))
+    .toEqual([{ url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r1', portions: null }]);
+});
+
+test('cookidooLinks: one link per Created Recipe size, smallest first; the old single link only when there are none', () => {
+  const copies = { '6': { url: 'https://cookidoo.co.uk/c/6', hash: 'a' }, '4': { url: 'https://cookidoo.co.uk/c/4', hash: 'b' } };
+  expect(cookidooLinks({ cookidoo_own_url: null, cookidoo_copies: copies, cookidoo_url: 'https://cookidoo.co.uk/c/4' }))
+    .toEqual([{ url: 'https://cookidoo.co.uk/c/4', portions: 4 }, { url: 'https://cookidoo.co.uk/c/6', portions: 6 }]);
+  expect(cookidooLinks({ cookidoo_own_url: null, cookidoo_copies: { '3': { url: 'https://cookidoo.co.uk/c/3', hash: 'a' } }, cookidoo_url: 'https://cookidoo.co.uk/c/3' }))
+    .toEqual([{ url: 'https://cookidoo.co.uk/c/3', portions: 3 }]);
+  expect(cookidooLinks({ cookidoo_own_url: null, cookidoo_copies: null, cookidoo_url: 'https://cookidoo.co.uk/c/x' })).toEqual([{ url: 'https://cookidoo.co.uk/c/x', portions: null }]);
+  expect(cookidooLinks({ cookidoo_own_url: null, cookidoo_copies: {}, cookidoo_url: null })).toEqual([]);
+});
+
+test('cookidooLinks: only Cookidoo web addresses', () => {
+  expect(cookidooLinks({ cookidoo_own_url: 'javascript:alert(1)', cookidoo_copies: { '4': { url: 'http://evil.example/x', hash: 'a' } }, cookidoo_url: null })).toEqual([]);
 });

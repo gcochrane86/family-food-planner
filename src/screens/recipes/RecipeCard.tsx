@@ -23,6 +23,7 @@ import { parseBatch } from '../../lib/batch';
 import ReworkRecipe from './ReworkRecipe';
 import AddToAdhoc from '../adhoc/AddToAdhoc';
 import UseForLunch from './UseForLunch';
+import { cookidooLinks } from '../../lib/cookidoo';
 import { iconKey } from '../../../supabase/functions/_shared/prepCut.ts';
 import StoredPhoto from '../../components/StoredPhoto';
 
@@ -260,6 +261,7 @@ export default function RecipeCard() {
   if (loading || !data) return <p className="py-6 text-muted">Loading…</p>;
   const { recipe, members } = data;
   const originalHost = linkHost(recipe?.source_url);
+  const cookidoo = recipe ? cookidooLinks(recipe) : [];
   if (!recipe) {
     return (
       <section className="py-6">
@@ -367,10 +369,16 @@ export default function RecipeCard() {
             Original recipe ({originalHost})
           </a>
         )}
-        {recipe.cookidoo_url && recipe.cookidoo_status !== 'none' && (
-          <a href={recipe.cookidoo_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-sm font-semibold text-accent">
-            {recipe.cookidoo_status === 'outdated' ? 'In Cookidoo (update pending)' : 'In Cookidoo'}
-          </a>
+        {cookidoo.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {cookidoo.map((l) => (
+              <a key={l.url} href={l.url} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink">
+                Open in Cookidoo{cookidoo.length > 1 && l.portions ? ` (${l.portions} portions)` : ''}
+              </a>
+            ))}
+            {recipe.cookidoo_status === 'outdated' && !recipe.cookidoo_own_url && <span className="text-xs font-semibold text-muted">Update pending</span>}
+          </div>
         )}
         {recipe.rating === 'down' && (
           <p className="mt-1 text-sm font-semibold text-warn">

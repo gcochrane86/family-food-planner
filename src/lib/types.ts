@@ -189,6 +189,10 @@ export interface Recipe {
   cookidoo_status?: 'none' | 'sent' | 'outdated';
   cookidoo_url?: string | null;
   cookidoo_portions?: number | null;
+  /** A Cookidoo recipe's own page in the household's Cookidoo (never edited). */
+  cookidoo_own_url?: string | null;
+  /** The Created Recipe made for each portion size, keyed by portions. */
+  cookidoo_copies?: Record<string, { url: string; hash: string }> | null;
   /** The web page a 'web' recipe was converted from. */
   source_url?: string | null;
   /** The week (its Monday) Claude made this recipe up for while planning it; null for every other recipe. */

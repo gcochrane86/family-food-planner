@@ -290,14 +290,36 @@ test('a down-rated recipe shows Not for us with Undo', async () => {
   expect(screen.queryByText('Not for us')).not.toBeInTheDocument();
 });
 
-test('a recipe in Cookidoo links to it, and says when an update is pending', async () => {
+test('a recipe in Cookidoo has an Open in Cookidoo button, and says when an update is pending', async () => {
   h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'sent', cookidoo_url: 'https://cookidoo.co.uk/created-recipes/en-GB/01X' });
   const { unmount } = open('r-honey');
-  expect(await screen.findByRole('link', { name: 'In Cookidoo' })).toHaveAttribute('href', 'https://cookidoo.co.uk/created-recipes/en-GB/01X');
+  expect(await screen.findByRole('link', { name: 'Open in Cookidoo' })).toHaveAttribute('href', 'https://cookidoo.co.uk/created-recipes/en-GB/01X');
   unmount();
   h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'outdated', cookidoo_url: 'https://cookidoo.co.uk/created-recipes/en-GB/01X' });
   open('r-honey');
-  expect(await screen.findByRole('link', { name: 'In Cookidoo (update pending)' })).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Open in Cookidoo' })).toBeInTheDocument();
+  expect(screen.getByText('Update pending')).toBeInTheDocument();
+});
+
+test('a Cookidoo recipe opens its own Cookidoo page', async () => {
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, source: 'cookidoo', cookidoo_status: 'none', cookidoo_own_url: 'https://cookidoo.co.uk/recipes/recipe/en-GB/r123' });
+  open('r-honey');
+  expect(await screen.findByRole('link', { name: 'Open in Cookidoo' })).toHaveAttribute('href', 'https://cookidoo.co.uk/recipes/recipe/en-GB/r123');
+});
+
+test('a recipe with Created Recipes in two sizes gets a button for each', async () => {
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY, cookidoo_status: 'sent', cookidoo_url: 'https://cookidoo.co.uk/created-recipes/en-GB/A',
+    cookidoo_copies: { '4': { url: 'https://cookidoo.co.uk/created-recipes/en-GB/A', hash: 'x' }, '6': { url: 'https://cookidoo.co.uk/created-recipes/en-GB/B', hash: 'y' } } });
+  open('r-honey');
+  expect(await screen.findByRole('link', { name: 'Open in Cookidoo (4 portions)' })).toHaveAttribute('href', 'https://cookidoo.co.uk/created-recipes/en-GB/A');
+  expect(screen.getByRole('link', { name: 'Open in Cookidoo (6 portions)' })).toHaveAttribute('href', 'https://cookidoo.co.uk/created-recipes/en-GB/B');
+});
+
+test('a recipe not in Cookidoo has no Cookidoo button', async () => {
+  h.repo.getRecipe.mockResolvedValue({ ...HONEY });
+  open('r-honey');
+  await screen.findByRole('heading', { level: 1 });
+  expect(screen.queryByRole('link', { name: /Cookidoo/ })).not.toBeInTheDocument();
 });
 
 test('the recipe page has no source or draft label above the title', async () => {
