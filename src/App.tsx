@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/AuthProvider';
 import RequireHousehold from './auth/RequireHousehold';
 import BottomNav from './components/BottomNav';
 import UpdateBanner from './components/UpdateBanner';
+import OfflineBanner from './components/OfflineBanner';
 import CookMode from './screens/recipes/CookMode';
 import WeekView from './screens/week/WeekView';
 import AdhocPlan from './screens/adhoc/AdhocPlan';
@@ -65,6 +66,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           Settings
         </Link>
       </header>
+      <OfflineBanner />
       <main>{children}</main>
       <BottomNav />
       <UpdateBanner />

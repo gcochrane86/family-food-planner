@@ -7,6 +7,7 @@ import { repo } from '../../lib/repo';
 import type { Recipe } from '../../lib/types';
 import { useAsync } from '../settings/useAsync';
 import AddRecipe from './AddRecipe';
+import RecipesToAdd from './RecipesToAdd';
 import { GROUPS, isOnePan, recipeGroups, type RecipeGroup } from '../../lib/recipeGroups';
 import HeroImage from './HeroImage';
 import { easyTonight, type EasyTonight } from '../../lib/easyTonight';
@@ -122,6 +123,7 @@ export default function RecipeLibrary() {
       )}
       {pickError && <ErrorBanner message={pickError} />}
       {!lunchDay && <AddRecipe householdId={householdId!} onSnackAdded={(r) => setData((list) => [...(list ?? []), r])} />}
+      {!lunchDay && <RecipesToAdd />}
       <input type="search" aria-label="Search recipes" placeholder="Search recipes" value={query} onChange={(e) => setQuery(e.target.value)}
         className="w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-base" />
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">

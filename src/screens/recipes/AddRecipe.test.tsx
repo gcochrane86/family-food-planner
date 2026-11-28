@@ -104,3 +104,42 @@ test('from Cookidoo: it needs a Cookidoo link and the recipe pasted in', async (
   expect(screen.getByRole('alert')).toHaveTextContent(/Paste the recipe/);
   expect(opened).toEqual([]);
 });
+
+describe('with no signal', () => {
+  const setOnline = (v: boolean) => Object.defineProperty(window.navigator, 'onLine', { value: v, configurable: true });
+  afterEach(() => { setOnline(true); localStorage.clear(); });
+
+  test('a recipe added offline is kept in Recipes to add, and nothing opens', async () => {
+    setOnline(false);
+    const form = await pick(/From a website/);
+    await userEvent.type(within(form).getByLabelText('Recipe link'), 'https://www.bbcgoodfood.com/recipes/chicken-traybake');
+    await userEvent.click(within(form).getByRole('button', { name: /Claude|Add/ }));
+    expect(opened).toEqual([]);
+    expect(screen.getByRole('status')).toHaveTextContent("Saved. It goes to Claude once you've got signal.");
+    const toAdd = screen.getByRole('region', { name: 'Recipes to add' });
+    expect(toAdd).toHaveTextContent('bbcgoodfood.com/recipes/chicken-traybake');
+    expect(within(toAdd).getByRole('button', { name: /Send to Claude/ })).toBeDisabled();
+  });
+
+  test('back online, one tap sends it to Claude as usual and takes it off the list', async () => {
+    setOnline(false);
+    const form = await pick(/From a website/);
+    await userEvent.type(within(form).getByLabelText('Recipe link'), 'https://www.bbcgoodfood.com/recipes/chicken-traybake');
+    await userEvent.click(within(form).getByRole('button', { name: /Claude|Add/ }));
+    setOnline(true);
+    window.dispatchEvent(new Event('online'));
+    const toAdd = await screen.findByRole('region', { name: 'Recipes to add' });
+    await userEvent.click(within(toAdd).getByRole('button', { name: /Send to Claude/ }));
+    expect(asked()).toContain('Add this recipe to the Family Food Planner: https://www.bbcgoodfood.com/recipes/chicken-traybake');
+    expect(screen.queryByRole('region', { name: 'Recipes to add' })).not.toBeInTheDocument();
+  });
+
+  test('one can be removed without sending it', async () => {
+    setOnline(false);
+    const form = await pick(/Create with Claude/);
+    await userEvent.type(within(form).getByRole('textbox'), 'a quick salmon traybake');
+    await userEvent.click(within(form).getByRole('button', { name: /Claude|Add/ }));
+    await userEvent.click(within(screen.getByRole('region', { name: 'Recipes to add' })).getByRole('button', { name: /Remove/ }));
+    expect(screen.queryByRole('region', { name: 'Recipes to add' })).not.toBeInTheDocument();
+  });
+});

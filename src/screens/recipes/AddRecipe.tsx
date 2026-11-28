@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { openInClaude } from '../../lib/openClaude';
+import { saveToAdd } from '../../lib/recipesToAdd';
 import type { Recipe } from '../../lib/types';
 import QuickSnack from './QuickSnack';
 
@@ -34,6 +35,7 @@ export default function AddRecipe({ householdId, onSnackAdded }: { householdId: 
   /** A Cookidoo recipe: kept as Cookidoo has it, or rewritten for the household's kit. */
   const [asIs, setAsIs] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
 
   function reset() { setWay(null); setLink(''); setPart(''); setNote(''); setText(''); setAsIs(true); setProblem(null); }
   const change = () => (note.trim() ? ` ${note.trim()}` : '');
@@ -65,12 +67,24 @@ export default function AddRecipe({ householdId, onSnackAdded }: { householdId: 
     e.preventDefault();
     const r = request();
     if ('problem' in r) { setProblem(r.problem); return; }
-    openInClaude(`https://claude.ai/new?q=${encodeURIComponent(r.ask)}`);
+    // No signal: Claude can't be reached, so it's kept on the phone (Recipes to add) to send later.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      saveToAdd(r.ask, way === 'create' ? text.trim() : link.trim().replace(/^https?:\/\/(www\.)?/, ''));
+      setSaved(true);
+    } else {
+      openInClaude(`https://claude.ai/new?q=${encodeURIComponent(r.ask)}`);
+      setSaved(false);
+    }
     reset(); setOpen(false);
   }
 
   if (!open) {
-    return <button type="button" onClick={() => setOpen(true)} className="min-h-11 rounded-2xl bg-accent font-bold text-accent-ink">Add a recipe</button>;
+    return (
+      <>
+        {saved && <p role="status" className="m-0 rounded-xl bg-surface-2 px-3 py-2 text-sm">Saved. It goes to Claude once you've got signal.</p>}
+        <button type="button" onClick={() => { setSaved(false); setOpen(true); }} className="min-h-11 rounded-2xl bg-accent font-bold text-accent-ink">Add a recipe</button>
+      </>
+    );
   }
 
   if (!way) {

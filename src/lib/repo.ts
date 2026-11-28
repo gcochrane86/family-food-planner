@@ -1,4 +1,6 @@
 import { getSupabase } from './supabase';
+import { deviceKv } from './offline/kv';
+import { withOffline } from './offline/offline';
 import { validateSettings } from './household';
 import { recipeSavePayload } from './recipeEdit';
 import type { RoastChoice } from './roastModel';
@@ -45,7 +47,7 @@ const toRecipe = (r: Recipe): Recipe => ({
 const kitPhotos = (c: Record<string, unknown> | null | undefined): string[] =>
   Array.isArray(c?.photos) ? (c!.photos as unknown[]).filter((p): p is string => typeof p === 'string') : typeof c?.photo === 'string' ? [c.photo] : [];
 
-export const repo = {
+const rawRepo = {
   async getHousehold(householdId: string): Promise<Household> {
     return must(await db().from('households').select('id, name, invite_code').eq('id', householdId).single());
   },
@@ -617,4 +619,9 @@ export const repo = {
     return path;
   },
 };
-export type Repo = typeof repo;
+export type Repo = typeof rawRepo;
+
+/** Offline: reads keep a copy on this device for when there's no signal, and simple changes made with no signal wait
+ *  here and are sent when it's back (src/lib/offline/offline.ts). */
+export const offline = withOffline(rawRepo, { kv: deviceKv(), schedule: import.meta.env.MODE !== 'test' });
+export const repo: Repo = offline.repo;

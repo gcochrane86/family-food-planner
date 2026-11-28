@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase } from '../lib/supabase';
+import { offlineSignIn, rememberHousehold } from './offlineSession';
+import { offline } from '../lib/repo';
 
 interface AuthState {
   session: Session | null;
@@ -30,21 +32,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    let session: Session | null = null;
     try {
       const sb = getSupabase();
       const { data, error: sessionError } = await sb.auth.getSession();
       if (sessionError) throw sessionError;
-      setSession(data.session);
+      session = data.session;
       if (data.session) {
         const { data: rows, error: hhError } = await sb.from('household_users').select('household_id')
           .order('created_at', { ascending: false }).limit(1);
         if (hhError) throw hhError;
-        setHouseholdId(rows?.[0]?.household_id ?? null);
+        const hid = rows?.[0]?.household_id ?? null;
+        rememberHousehold(data.session.user.id, hid);
+        setSession(data.session);
+        setHouseholdId(hid);
       } else {
+        setSession(null);
         setHouseholdId(null);
       }
     } catch (e) {
-      setError(describe(e));
+      // No signal: open with the last session and household, on the copies saved on this phone.
+      const offline = offlineSignIn(e, session);
+      if (offline) { setSession(offline.session); setHouseholdId(offline.householdId); }
+      else setError(describe(e));
     } finally {
       setLoading(false);
     }
@@ -66,6 +76,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await getSupabase().auth.signOut();
+    rememberHousehold('', null);
+    await offline.forget().catch(() => {});
     setSession(null);
     setHouseholdId(null);
   }, []);
